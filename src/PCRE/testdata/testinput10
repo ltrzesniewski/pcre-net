@@ -49,6 +49,14 @@
     \xfd\x80\x80\x7f\x80\x80
     \xfd\x80\x80\x80\x7f\x80
     \xfd\x80\x80\x80\x80\x7f
+    \xc2\xc0
+    \xe1\x80\xc0
+    \xf1\x80\x80\xc0
+    \xf8\x80\x80\x80\xc0
+    \xfc\x80\x80\x80\x80\xc0
+    \xf4\x90\x80\x80
+    \xf8\x80\x80\x80\x80
+    \xfc\x80\x80\x80\x80\x80
     \xed\xa0\x80
     \xc0\x8f
     \xe0\x80\x8f
@@ -603,6 +611,36 @@
     \x{10000}s
     \xf0s
 
+/\X{0,3}+/utf,match_invalid_utf
+   \xc0\x80
+   a\xc0\x80
+   abc\xc0\x80
+
+/\X{1,3}+/utf,match_invalid_utf
+   \xc0\x80
+   a\xc0\x80
+   abc\xc0\x80
+
+/\X*/utf,match_invalid_utf
+   \xc0\x80
+   abc\xc0\x80
+   a\xc0\x80bc
+
+/\X+/utf,match_invalid_utf
+   \xc0\x80
+   abc\xc0\x80
+   a\xc0\x80bc
+
+/\X{2,}+/utf,match_invalid_utf
+   \xc0\x80
+   abc\xc0\x80
+   a\xc0\x80bc
+
+/\X?+/utf,match_invalid_utf
+   \xc0\x80
+   abc\xc0\x80
+   a\xc0\x80bc
+
 # -------------------------------------
 
 /(*UTF)(?=\x{123})/I
@@ -668,6 +706,27 @@
 /line1\nbreak/firstline,utf,match_invalid_utf
     line1\nbreak
     line0\nline1\nbreak
+
+# FIRSTLINE offset limits with stray and truncated UTF-8 around CRLF.
+
+/\r\n\r?/firstline,use_offset_limit,newline=crlf,match_invalid_utf,no_start_optimize
+    a\x80\r\n\=offset_limit=1
+    a\x80\r\n\=offset_limit=2
+    a\x80\r\n\=offset_limit=3
+    a\xe2\x80\r\n\r\=offset_limit=2
+    a\xe2\x80\r\n\r\=offset_limit=3
+    a\xe2\x80\r\n\r\=offset_limit=4
+    a\x80\r\n\rxxxxxxxx\=offset_limit=1
+    a\x80\r\n\rxxxxxxxx\=offset_limit=2
+    a\x80\r\n\rxxxxxxxx\=offset_limit=3
+    a\r\n\r\xe2\x80\=offset_limit=0
+    a\r\n\r\xe2\x80\=offset_limit=1
+    a\r\n\r\xe2\x80\=offset_limit=2
+
+/\r\n\r?/firstline,use_offset_limit,newline=any,match_invalid_utf,no_start_optimize
+    a\xe2\x80\r\n\rxxxxxxxx\=offset_limit=2
+    a\xe2\x80\r\n\rxxxxxxxx\=offset_limit=3
+    a\xe2\x80\r\n\rxxxxxxxx\=offset_limit=4
 
 /A\z/utf,match_invalid_utf
     A\x80\x42\n
@@ -740,5 +799,132 @@
 
 /[\x00-\x2f\x11-\xff]{4,}/B,utf
     abcd
+
+# Reject obsolete UTF-8 prefixes before checking continuation bytes.
+
+/badutf/utf
+    \xf8
+    X\xf9
+    XX\xfa\x7f
+    XXX\xfb\x7f
+    XXXX\xfc
+    XXXXX\xfd\x7f
+
+# \X must count preceding regional indicators that are 3- or 4-byte characters
+# when decoding backwards.
+
+/\X/utf
+    \x{1f1e6}\x{1f1e7}\x{1f1e7}
+
+/\X/utf,match_invalid_utf
+    \x80\x{1f1e6}\x{1f1e7}
+    \x{1f1e6}\x80\x{1f1e6}\x{1f1e7}\=offset=5
+    \x{1f1e6}\x{1f1e7}\x{1f1e7}
+    \x{1f1e6}\x{1f1e7}\x{1f1e7}\x{1f1e6}
+
+# A callout's subject_length is the length of the whole subject, even when it
+# contains invalid UTF.
+
+/(?C1)b/match_invalid_utf
+    a\xffb
+
+# Multiline ^ must not decode a character that starts before the UTF-checked
+# part of the subject.
+
+/^/m,utf,newline=any
+    \x80a\=offset=1,no_jit
+    \x80\x80a\=offset=2,no_jit
+
+/^/m,utf,newline=anycrlf
+    \x80a\=offset=1,no_jit
+
+/^/m,alt_circumflex,utf,newline=any
+    \xf0\=offset=1,no_jit
+
+/(?<=^a)x/m,utf,newline=any
+    \x80ax\=offset=2,no_jit
+
+/^a/m,utf,newline=any,match_invalid_utf
+    \x80a
+    \x80\x80a
+
+# A newline search in invalid-UTF mode must not read beyond the end of the
+# subject when it ends inside, or just after, a multi-byte character.
+
+/a/firstline,match_invalid_utf,newline=cr
+    \x{e9}
+    a\xc2
+    \x80
+    b\x{2028}a
+
+/a/firstline,match_invalid_utf,newline=lf
+    \x{e9}
+    a\xc2
+    b\x{2028}a
+
+/a/firstline,match_invalid_utf,newline=anycrlf
+    \x{e9}
+    \xe2\x80
+
+/a/firstline,match_invalid_utf,newline=nul
+    \x{e9}
+    a\xf0\x90
+
+/a/firstline,match_invalid_utf,newline=any
+    \x{e9}
+    a\xc2
+    b\x{2028}a
+
+/^\N/m,match_invalid_utf,newline=lf
+    x\x{e9}\=offset=1
+    x\xc2\=offset=1
+
+/^\N/m,match_invalid_utf,newline=cr
+    x\x{e9}\=offset=1
+
+/^a/m,match_invalid_utf,newline=any
+    b\x{85}a
+    b\x{2028}\xc2
+
+# Case forcing in pcre2_substitute() copies invalid UTF-8 sequences unchanged,
+# or passes them to the case callout. Such text can come from the subject outside
+# the match, or from a capture that starts or ends part-way through a character.
+
+/\C/g,utf,substitute_extended,replace=\U$0
+    \x{e9}a
+
+# Each inserted item is checked separately, so a character split between two
+# items is not case-forced.
+
+/(\C)(\C\C)/utf,substitute_extended,replace=<\U$1$2>
+    \x{1e01}
+
+/\C/utf,substitute_extended,substitute_case_callout,replace=\u$0
+    \x{e9}a
+
+/b/utf,substitute_extended,replace=<\U$`>
+    a\xd0b\=offset=2
+    a\xd0b\=offset=2,substitute_case_callout
+
+/x/match_invalid_utf,substitute_extended,replace=<\U$'\E|\L$`\E>
+    A\xc3\x89\xe9\x80Bx\xb5c\xd0
+
+/x/match_invalid_utf,substitute_extended,replace=<\U$'>
+    x\x{1e01}\x{10428}\xe1\xb8\xf0\x90\x90
+    x\xc0\x80a\xffb\xf8c\xed\xa0\x80d\xf4\x90\x80\x80e\xc3
+    x\xe1\x80
+    x\xc1\xa1a\xe0\x81\xa1b\xf0\x80\x81\xa1c
+    x\xf5\x80\x80\x80c
+    x\xc3a\xf0\x90\x80c
+
+/x/match_invalid_utf,substitute_extended,replace=<\u$'|\l\U$'|\u\L$_>
+    x\x80ab
+    x\xd0ab
+
+/x/match_invalid_utf,substitute_extended,substitute_case_callout,replace=<\l\U$'|\U$'|\u$'>
+    x\x80ab
+    x\xd0ab
+    x\x{e9}ab
+    x\x{10428}ab
 
 # End of testinput10

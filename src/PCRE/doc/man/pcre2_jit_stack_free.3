@@ -1,0 +1,58 @@
+'\" t
+.\"     Title: pcre2_jit_stack_free
+.\"    Author: [see the "AUTHOR(S)" section]
+.\" Generator: Asciidoctor 2.0.26
+.\"      Date: 02 October 2026
+.\"    Manual: PCRE2
+.\"    Source: PCRE2 10.50
+.\"  Language: English
+.\"
+.TH "PCRE2_JIT_STACK_FREE" "3" "02 October 2026" "PCRE2 10.50" "PCRE2"
+.ie \n(.g .ds Aq \(aq
+.el       .ds Aq '
+.ss \n[.ss] 0
+.nh
+.ad l
+.de URL
+\fI\\$2\fP <\\$1>\\$3
+..
+.als MTO URL
+.if \n[.g] \{\
+.  mso www.tmac
+.  am URL
+.    ad l
+.  .
+.  am MTO
+.    ad l
+.  .
+.  LINKSTYLE blue R < >
+.\}
+.SH "NAME"
+pcre2_jit_stack_free \- free a JIT matching stack
+.SH "SYNOPSIS"
+.sp
+.ss \n[.ss]
+.nf
+.fam C
+\f(CR\&#include <pcre2.h>
+
+void\fP \f(CBpcre2_jit_stack_free\fP\f(CR(pcre2_jit_stack *\fP\f(CIjit_stack\fP\f(CR);\fP
+.fam
+.fi
+.ss \n[.ss] 0
+.SH "DESCRIPTION"
+.sp
+This function is used to free a JIT stack that was created by
+\f(CBpcre2_jit_stack_create()\fP when it is no longer needed. If the argument is
+\f(CBNULL\fP, the function returns immediately without doing anything. For more
+details, see the section
+Controlling the JIT stack
+in the
+\f(CRpcre2jit\fP
+page.
+.sp
+There is a complete description of the PCRE2 native API in the
+\f(CRpcre2api\fP
+page and a description of the POSIX API in the
+\f(CRpcre2posix\fP
+page.

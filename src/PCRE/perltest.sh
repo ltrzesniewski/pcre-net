@@ -45,7 +45,7 @@ spc=""
 
 if [ $# -gt 0 -a "$1" = "-perl" ] ; then
   if [ $# -lt 2 ] ; then
-    echo "perltest.sh: Missing perl command after -perl"
+    echo "perltest.sh: Missing perl command after -perl" >&2
     exit 1
   fi
   shift
@@ -507,6 +507,6 @@ for (;;)
 close(OUTFILE) if $outfile eq "OUTFILE";
 
 PERLEND
-) | $perl $perlarg - $@
+) | $perl $perlarg - "$@"
 
 # End

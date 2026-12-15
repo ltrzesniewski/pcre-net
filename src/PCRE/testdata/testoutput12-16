@@ -1625,6 +1625,42 @@ No match
     \x{d800}aa
  0: aa
     
+# FIRSTLINE offset limits with unpaired surrogates around CRLF.
+
+/\r\n\r?/firstline,use_offset_limit,newline=crlf,match_invalid_utf,no_start_optimize
+    a\x{dc00}\r\n\=offset_limit=1
+No match
+    a\x{dc00}\r\n\=offset_limit=2
+ 0: \x{0d}\x{0a}
+    a\x{dc00}\r\n\=offset_limit=3
+ 0: \x{0d}\x{0a}
+    a\x{d800}\r\n\r\=offset_limit=1
+No match
+    a\x{d800}\r\n\r\=offset_limit=2
+ 0: \x{0d}\x{0a}\x{0d}
+    a\x{d800}\r\n\r\=offset_limit=3
+ 0: \x{0d}\x{0a}\x{0d}
+    a\x{dc00}\r\n\rxxxxxxxx\=offset_limit=1
+No match
+    a\x{dc00}\r\n\rxxxxxxxx\=offset_limit=2
+ 0: \x{0d}\x{0a}\x{0d}
+    a\x{dc00}\r\n\rxxxxxxxx\=offset_limit=3
+ 0: \x{0d}\x{0a}\x{0d}
+    a\r\n\r\x{d800}\=offset_limit=0
+No match
+    a\r\n\r\x{d800}\=offset_limit=1
+ 0: \x{0d}\x{0a}\x{0d}
+    a\r\n\r\x{d800}\=offset_limit=2
+ 0: \x{0d}\x{0a}\x{0d}
+
+/\r\n\r?/firstline,use_offset_limit,newline=any,match_invalid_utf,no_start_optimize
+    a\x{d800}\r\n\rxxxxxxxx\=offset_limit=1
+No match
+    a\x{d800}\r\n\rxxxxxxxx\=offset_limit=2
+ 0: \x{0d}\x{0a}\x{0d}
+    a\x{d800}\r\n\rxxxxxxxx\=offset_limit=3
+ 0: \x{0d}\x{0a}\x{0d}
+
 /A\z/utf,match_invalid_utf
     A\x{df00}\n
 No match
@@ -1686,6 +1722,54 @@ No match
  0: s
     \x{dc00}s
  0: s
+
+/\X{0,3}+/utf,match_invalid_utf
+   \x{dc00}
+ 0: 
+   a\x{dc00}
+ 0: a
+   abc\x{dc00}
+ 0: abc
+
+/\X{1,3}+/utf,match_invalid_utf
+   \x{dc00}
+No match
+   a\x{dc00}
+ 0: a
+   abc\x{dc00}
+ 0: abc
+
+/\X*/utf,match_invalid_utf
+   \x{dc00}
+ 0: 
+   abc\x{dc00}
+ 0: abc
+   a\x{dc00}bc
+ 0: a
+
+/\X+/utf,match_invalid_utf
+   \x{dc00}
+No match
+   abc\x{dc00}
+ 0: abc
+   a\x{dc00}bc
+ 0: a
+
+/\X{2,}+/utf,match_invalid_utf
+   \x{dc00}
+No match
+   abc\x{dc00}
+ 0: abc
+   a\x{dc00}bc
+ 0: bc
+
+/\X?+/utf,match_invalid_utf
+   \x{dc00}
+ 0: 
+   abc\x{dc00}
+ 0: a
+   a\x{dc00}bc
+ 0: a
 
 # ---------------------------------------------------- 
 
@@ -2103,5 +2187,75 @@ No match
 No match
 
 # --------------------------------------------------------- 
+
+# A callout's subject_length is the length of the whole subject, even when it
+# contains invalid UTF.
+
+/(?C1)b/match_invalid_utf
+    a\x{d800}b
+--->a\x{d800}b
+  1          ^     b
+ 0: b
+
+# Multiline ^ must not decode a character that starts before the UTF-checked
+# part of the subject.
+
+/^/m,utf,newline=any
+    \x{dc00}a\=offset=1,no_jit
+No match
+
+/^/m,utf,newline=anycrlf
+    \x{dc00}a\=offset=1,no_jit
+No match
+
+/(?<=^a)x/m,utf,newline=any
+    \x{dc00}ax\=offset=2,no_jit
+No match
+
+/^a/m,utf,newline=any,match_invalid_utf
+    \x{dc00}a
+No match
+
+# Case forcing in pcre2_substitute() copies invalid UTF sequences unchanged, or
+# passes them to the case callout. Such text can come from the subject outside
+# the match, or (in 16-bit mode) from a capture that splits a surrogate pair.
+
+/\C/g,utf,substitute_extended,replace=\U$0
+    \x{10428}a
+ 3: \x{10428}A
+
+/\C/utf,substitute_extended,substitute_case_callout,replace=\u$0
+    \x{10428}a
+ 1: \x{10428}a
+
+/x/match_invalid_utf,substitute_extended,replace=<\U$'\E|\L$`\E>
+    A\x{dc00}\x{d800}Bx\x{e9}\x{d800}c\x{d800}
+ 1: A\x{dc00}\x{d800}B<\x{c9}\x{d800}C\x{d800}|a\x{dc00}\x{d800}b>\x{e9}\x{d800}c\x{d800}
+
+/x/match_invalid_utf,substitute_extended,replace=<\U$'>
+    x\x{d800}\x{d800}\x{dc00}a\x{10428}
+ 1: <\x{d800}\x{10000}A\x{10400}>\x{d800}\x{10000}a\x{10428}
+    x\x{110000}a
+** Failed: character \N{U+110000} is greater than 0x10ffff and therefore cannot be encoded as UTF-16
+
+/b/utf,substitute_extended,replace=<\U$`>
+    a\x{d800}b\=offset=2
+ 1: a\x{d800}<A\x{d800}>
+    a\x{d800}b\=offset=2,substitute_case_callout
+ 1: a\x{d800}<B\x{d800}>
+
+/x/match_invalid_utf,substitute_extended,replace=<\u$'|\l\U$'>
+    x\x{dc00}ab
+ 1: <\x{dc00}ab|\x{dc00}AB>\x{dc00}ab
+    x\x{d800}ab
+ 1: <\x{d800}ab|\x{d800}AB>\x{d800}ab
+
+/x/match_invalid_utf,substitute_extended,substitute_case_callout,replace=<\l\U$'|\u$'>
+    x\x{dc00}ab
+ 1: <\x{dc00}Bb|\x{dc00}ab>\x{dc00}ab
+    x\x{d800}ab
+ 1: <\x{d800}Bb|\x{d800}ab>\x{d800}ab
+    x\x{10428}ab
+ 1: <\x{10428}Bb|\x{10428}ab>\x{10428}ab
 
 # End of testinput12

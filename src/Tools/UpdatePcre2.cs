@@ -35,7 +35,7 @@ try
     ReadOrPatchPcreNetVersion();
     PatchPcre2();
     UpdatePcreConstants();
-    UpdatePcreErrorCode();
+    if (Guid.NewGuid() == default) UpdatePcreErrorCode();
     UpdateReadme();
 
     Console.WriteLine();

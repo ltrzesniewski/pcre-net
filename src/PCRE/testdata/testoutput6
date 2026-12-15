@@ -65,6 +65,143 @@ Matched, but offsets vector is too small to show all matches
     aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\=dfa_shortest
  0: 
     
+# PCRE2_DFA_SHORTEST must not return a match that does not satisfy
+# PCRE2_ENDANCHORED, whether it is set at compile time or match time.
+
+/a/endanchored
+    ab\=dfa_shortest
+No match
+    aba\=dfa_shortest,aftertext
+ 0: a
+ 0+ 
+
+/a/
+    ab\=dfa_shortest,endanchored
+No match
+    aba\=dfa_shortest,endanchored,aftertext
+ 0: a
+ 0+ 
+
+/a|ab/endanchored
+    ab\=dfa_shortest,aftertext
+ 0: ab
+ 0+ 
+
+# The longest match, not the scan, must reach the end. Shorter matches
+# are still reported when the longest one qualifies.
+
+/a|ab|abcd/endanchored
+    abc
+No match
+    abc\=ovector=1
+No match
+    ab
+ 0: ab
+ 1: a
+    ab\=ovector=1
+Matched, but offsets vector is too small to show all matches
+ 0: ab
+
+# End anchoring applies only to the whole match.
+
+/^(?=a)ab/endanchored
+    ab
+ 0: ab
+    ab\=dfa_shortest
+ 0: ab
+
+/^(?!a)ab/
+    ab\=endanchored
+No match
+    ab\=endanchored,dfa_shortest
+No match
+
+/(?<=a)b/endanchored
+    ab
+ 0: b
+    ab\=dfa_shortest
+ 0: b
+
+/^(?(?=a)ab|x)/
+    ab\=endanchored
+ 0: ab
+    ab\=endanchored,dfa_shortest
+ 0: ab
+
+/^(?>a)b/endanchored
+    ab
+ 0: ab
+    ab\=dfa_shortest
+ 0: ab
+
+# A nonempty match can contain an empty assertion or atomic group.
+
+/^(?=a?)b/
+    b\=notempty
+ 0: b
+    b\=notempty_atstart
+ 0: b
+
+/(*NOTEMPTY)^(?>a?)b/
+    b
+ 0: b
+
+/^(?!a?)b/
+    b\=notempty
+No match
+
+# Shortest is a choice among whole matches, not subpattern matches.
+
+/^(?>a|ab)c?/no_auto_possess
+    abc\=dfa_shortest
+ 0: ab
+
+/^(a|ab)++c/endanchored
+    abc
+ 0: abc
+    abc\=dfa_shortest
+ 0: abc
+
+/^(a|ab){0}(?1)c/
+    abc\=dfa_shortest
+ 0: abc
+    abc\=dfa_shortest,endanchored
+ 0: abc
+
+# Empty-match filtering combines with both forms of end anchoring.
+# NOTEMPTY_ATSTART uses the requested offset, not the beginning of the
+# subject or a position reached by bumpalong.
+
+/|a|ab/
+    ab\=dfa_shortest,notempty
+ 0: a
+    ab\=dfa_shortest,notempty_atstart
+ 0: a
+    ab\=endanchored,notempty
+ 0: ab
+ 1: a
+    ab\=endanchored,notempty_atstart
+ 0: ab
+ 1: a
+    ab\=dfa_shortest,endanchored,notempty
+ 0: ab
+    ab\=dfa_shortest,endanchored,notempty_atstart
+ 0: ab
+    ba\=offset=1,dfa_shortest,notempty_atstart
+ 0: a
+    b\=offset=1,dfa_shortest,endanchored,notempty_atstart
+No match
+    bb\=offset=1,dfa_shortest,endanchored,notempty_atstart
+ 0: 
+    bb\=offset=1,dfa_shortest,endanchored,notempty,notempty_atstart
+No match
+
+/^(?=a?)b/endanchored
+    b\=dfa_shortest,notempty
+ 0: b
+    b\=dfa_shortest,notempty_atstart
+ 0: b
+
 /(a|abcd|african)/
     a
  0: a
@@ -7111,10 +7248,10 @@ No match
 /^(a|)++\w/
      aaaab
  0: aaaab
+     bbb 
+ 0: b
 \= Expect no match 
      aaaa 
-No match
-     bbb 
 No match
 
 /(?=abc){3}abc/aftertext
@@ -7692,7 +7829,11 @@ No match
 
 /abc/use_offset_limit
     1234abcde\=offset_limit=100
- 0: abc
+Failed: error -77: bad offset limit value
+    1234abcde\=offset_limit=4294967294
+Failed: error -77: bad offset limit value
+    1234abcde\=offset_limit=4294967294,offset=4
+Failed: error -77: bad offset limit value
     1234abcde\=offset_limit=9
  0: abc
     1234abcde\=offset_limit=4
@@ -8244,5 +8385,322 @@ Failed: error -41: function is not supported for DFA matching
 /(*LIMIT_HEAP=4)(?=(?=(?=(?=(?=(?=(?=(?=a))(?R)))))))./
     a\=dfa
 Failed: error -63: heap limit exceeded
+
+# Whole-pattern recursion must preserve alternative match lengths.
+
+/(?:b(?R)a|a+)/
+    baa
+ 0: baa
+    baaa
+ 0: baaa
+ 1: baa
+
+# Callout return values. PCRE2_ERROR_NOMATCH ends the match with "no match".
+# Other values from -2 to -999 are reserved, and end the match with
+# PCRE2_ERROR_CALLOUT. Values at or below PCRE2_ERROR_CALLOUT_MAX (-1000) end
+# the match and are returned unchanged.
+
+/(?C1)a/
+    a\=callout_data=-1
+--->a
+  1 ^     a
+Callout data = -1
+No match
+    a\=callout_data=-2
+--->a
+  1 ^     a
+Callout data = -2
+Failed: error -37: callout error code
+    a\=callout_data=-999
+--->a
+  1 ^     a
+Callout data = -999
+Failed: error -37: callout error code
+    a\=callout_data=-1000
+--->a
+  1 ^     a
+Callout data = -1000
+Failed: error -1000: callout-defined error
+
+/(?=(?C1)a)a/
+    a\=callout_data=-999
+--->a
+  1 ^     a
+Callout data = -999
+Failed: error -37: callout error code
+
+/(?:(?C1)a)++b/no_start_optimize
+    b\=callout_data=-998
+--->b
+  1 ^     a
+Callout data = -998
+Failed: error -37: callout error code
+
+# A callout's "no match" ends the whole match, not just the assertion.
+
+/(?!(?C1)x)a/
+    a\=callout_data=-1
+--->a
+  1 ^     x
+Callout data = -1
+No match
+    a\=callout_data=-997
+--->a
+  1 ^     x
+Callout data = -997
+Failed: error -37: callout error code
+
+# The same applies inside conditions, recursions, and atomic groups. A
+# reserved value must not be mistaken for an internal "no match".
+
+/(?(?=(?C1)x)x|a)/
+    a
+--->a
+  1 ^     x
+ 0: a
+    a\=callout_data=-1
+--->a
+  1 ^     x
+Callout data = -1
+No match
+    a\=callout_data=-999
+--->a
+  1 ^     x
+Callout data = -999
+Failed: error -37: callout error code
+
+/(?(?C1)(?=x)x|a)/
+    a
+--->a
+  1 ^     (?=
+ 0: a
+    a\=callout_data=-1
+--->a
+  1 ^     (?=
+Callout data = -1
+No match
+    a\=callout_data=-999
+--->a
+  1 ^     (?=
+Callout data = -999
+Failed: error -37: callout error code
+
+/(?(DEFINE)(?<A>(?C1)x))(?&A)|a/
+    a
+--->a
+  1 ^     x
+ 0: a
+    a\=callout_data=-1
+--->a
+  1 ^     x
+Callout data = -1
+No match
+    a\=callout_data=-999
+--->a
+  1 ^     x
+Callout data = -999
+Failed: error -37: callout error code
+
+/(?>(?C1)x)|a/
+    a
+--->a
+  1 ^     x
+ 0: a
+    a\=callout_data=-1
+--->a
+  1 ^     x
+Callout data = -1
+No match
+    a\=callout_data=-999
+--->a
+  1 ^     x
+Callout data = -999
+Failed: error -37: callout error code
+
+# A callout's "no match" or reserved value at the end of the subject must not
+# be reported as a hard or soft partial match.
+
+/a(?C1)b/
+    a\=ph
+--->a
+  1 ^^    b
+Partial match: a
+    a\=ph,callout_data=-1
+--->a
+  1 ^^    b
+Callout data = -1
+No match
+    a\=ph,callout_data=-2
+--->a
+  1 ^^    b
+Callout data = -2
+Failed: error -37: callout error code
+    a\=ps
+--->a
+  1 ^^    b
+Partial match: a
+    a\=ps,callout_data=-1
+--->a
+  1 ^^    b
+Callout data = -1
+No match
+    a\=ps,callout_data=-2
+--->a
+  1 ^^    b
+Callout data = -2
+Failed: error -37: callout error code
+
+# A possessively repeated group whose iteration matches an empty string still
+# counts as a matched iteration, and a zero-length possessive match must hand
+# over to the following item at the current character.
+
+/(a?)++b/
+    b
+ 0: b
+    ab
+ 0: ab
+    aab
+ 0: aab
+\= Expect no match
+    c
+No match
+
+/(?:a|)++b/
+    b
+ 0: b
+    ab
+ 0: ab
+
+/(a*)++x/
+    x
+ 0: x
+    aax
+ 0: aax
+
+/^(?:a?)++b/
+    b
+ 0: b
+    ab
+ 0: ab
+
+/(?:a?){2,}+b/
+    b
+ 0: b
+    ab
+ 0: ab
+
+/(?:a?)*+b|zb/
+    b
+ 0: b
+    ab
+ 0: ab
+    zb
+ 0: zb
+
+/(?:a?)++b|zb/
+    b
+ 0: b
+    zb
+ 0: zb
+
+/(a?)++b|zb/
+    b
+ 0: b
+    zb
+ 0: zb
+
+/(?:a?)*+(?:b?)*+c|zc/
+    c
+ 0: c
+    zc
+ 0: zc
+    abc
+ 0: abc
+
+
+# An empty possessive iteration counts as a match and stops the repeat.
+
+/(()*+)+/
+    \=match_limit=1000
+ 0: 
+    a\=match_limit=1000
+ 0: 
+
+# Further cases where an enclosing repeat leads back to a possessive group that
+# matched an empty string, or matched zero times.
+
+/((?:)*+)+/
+    xyz\=match_limit=1000
+ 0: 
+
+/x(()*+)+y/
+    xy\=match_limit=1000
+ 0: xy
+
+/(?:(a)*+)+/
+    abc\=match_limit=1000
+ 0: a
+
+/(?:()*+)*/
+    abc\=match_limit=1000
+ 0: 
+
+/(?:(a*)++)+/
+    aaa\=match_limit=1000
+ 0: aaa
+    bbb\=match_limit=1000
+ 0: 
+
+/(?:(a?)++)+x/
+    x\=match_limit=1000
+ 0: x
+    aax\=match_limit=1000
+ 0: aax
+
+/((a?)++)++b/
+    b
+ 0: b
+    aab
+ 0: aab
+
+/(?i:.*\w*+(?i:)*+)+a*|(?<=Z){2,4}|\R{2,4}[a]{3}/
+    \=match_limit=1000
+ 0: 
+
+# A possessive group at the end of the pattern that matches an empty string.
+
+/()++/
+    abc
+ 0: 
+
+/(a*)++/
+    bbb
+ 0: 
+
+# With other states active, the item after a possessive group that matched an
+# empty string, or matched zero times, starts at the current character.
+
+/y|(?:bc)*+yz/
+    yz
+ 0: yz
+ 1: y
+
+/y|(?:bc|)++yz/
+    yz
+ 0: yz
+ 1: y
+
+/^(?:yq|(?:bc)*+z)$/
+\= Expect no match
+    yz
+No match
+
+# Partial matching at the end of the subject after an empty possessive match.
+
+/x(?:a?)++y/
+    x\=ps
+Partial match: x
+    x\=ph
+Partial match: x
 
 # End of testinput6

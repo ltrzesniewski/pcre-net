@@ -6,6 +6,14 @@ pub const CodeUnitWidth = enum {
     @"32",
 };
 
+/// `std.Build.build_root` (a `Cache.Directory`) became `std.Build.root`
+/// (a `Cache.Path`) in Zig 0.17.
+fn accessBuildRoot(b: *std.Build, sub_path: []const u8) !void {
+    if (comptime @hasField(std.Build, "root"))
+        return b.root.access(b.graph.io, sub_path, .{});
+    return b.build_root.handle.access(b.graph.io, sub_path, .{});
+}
+
 pub fn build(b: *std.Build) !void {
     const optimize = b.standardOptimizeOption(.{});
     const target = b.standardTargetOptions(.{});
@@ -15,14 +23,11 @@ pub fn build(b: *std.Build) !void {
     const sanitize_c = b.option(std.zig.SanitizeC, "sanitize_c", "whether to build with undefined behaviour sanitizer enabled") orelse .off;
     const codeUnitWidth = b.option(CodeUnitWidth, "code-unit-width", "Sets the code unit width") orelse .@"8";
     const support_jit = b.option(bool, "support_jit", "Enable/disable JIT compiler support") orelse false;
+    const build_tests = b.option(bool, "build_tests", "Build the tests") orelse true;
 
     const sljit_is_checked_out = if (!support_jit)
         false
-    else if (b.build_root.handle.access(
-        b.graph.io,
-        "deps/sljit/sljit_src/sljitLir.c",
-        .{},
-    )) |_| true else |err| switch (err) {
+    else if (accessBuildRoot(b, "deps/sljit/sljit_src/sljitLir.c")) |_| true else |err| switch (err) {
         error.FileNotFound => false,
         else => return err,
     };
@@ -60,9 +65,14 @@ pub fn build(b: *std.Build) !void {
     const is_glibc = rt.isGnuLibC();
     const is_freebsd = rt.isFreeBSDLibC();
 
-    const cflags = &.{
+    const common_cflags: []const []const u8 = &.{
+        "-std=c11",
         "-fvisibility=hidden",
     };
+    const cflags: []const []const u8 = if (rt.os.tag == .linux)
+        try std.mem.concat(b.allocator, []const u8, &.{ common_cflags, &.{"-D_GNU_SOURCE"} })
+    else
+        common_cflags;
 
     const config_h = b.addConfigHeader(
         .{
@@ -82,6 +92,7 @@ pub fn build(b: *std.Build) !void {
             .HAVE_SYS_TYPES_H = true,
             .HAVE_UNISTD_H = is_unix or is_mingw,
             .HAVE_WINDOWS_H = rt.os.tag == .windows,
+            .HAVE_STDATOMIC_H = true,
 
             .HAVE_MEMFD_CREATE = is_musl or is_glibc or is_freebsd,
             .HAVE_SECURE_GETENV = is_musl or is_glibc or is_freebsd,
@@ -221,7 +232,10 @@ pub fn build(b: *std.Build) !void {
     });
 
     pcre2test_mod.linkLibrary(lib);
-    b.installArtifact(pcre2test);
+
+    if (build_tests) {
+        b.installArtifact(pcre2test);
+    }
 
     // pcre2-posix library
     if (codeUnitWidth == CodeUnitWidth.@"8") {
