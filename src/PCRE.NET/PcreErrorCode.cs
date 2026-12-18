@@ -543,7 +543,7 @@ public enum PcreErrorCode
     CalloutCallerDisabled = PcreConstants.PCRE2_ERROR_CALLOUT_CALLER_DISABLED,
 
     /// <summary>
-    /// <c>PCRE2_ERROR_EXTRA_CASING_REQUIRES_UNICODE</c> - <see cref="PcreExtraCompileOptions.TurkishCasing"/> require Unicode (UTF or UCP) mode.
+    /// <c>PCRE2_ERROR_EXTRA_CASING_REQUIRES_UNICODE</c> - <see cref="PcreExtraCompileOptions.TurkishCasing"/> requires Unicode (UTF or UCP) mode.
     /// </summary>
     ExtraCasingRequiresUnicode = PcreConstants.PCRE2_ERROR_EXTRA_CASING_REQUIRES_UNICODE,
 
@@ -878,7 +878,7 @@ public enum PcreErrorCode
     NoUniqueSubstring = PcreConstants.PCRE2_ERROR_NOUNIQUESUBSTRING,
 
     /// <summary>
-    /// <c>PCRE2_ERROR_NULL</c> - <c>NULL</c> argument passed with non-zero length.
+    /// <c>PCRE2_ERROR_NULL</c> - <c>NULL</c> argument passed.
     /// </summary>
     Null = PcreConstants.PCRE2_ERROR_NULL,
 
@@ -973,7 +973,7 @@ public enum PcreErrorCode
     ReplaceCase = PcreConstants.PCRE2_ERROR_REPLACECASE,
 
     /// <summary>
-    /// <c>PCRE2_ERROR_TOOLARGEREPLACE</c> - Replacement too large (longer than <c>PCRE2_SIZE</c>).
+    /// <c>PCRE2_ERROR_TOOLARGEREPLACE</c> - Replacement too large (string would be longer than <see cref="nuint"/>.<c>MaxValue</c>).
     /// </summary>
     TooLargeReplace = PcreConstants.PCRE2_ERROR_TOOLARGEREPLACE,
 
@@ -1006,6 +1006,24 @@ public enum PcreErrorCode
     /// <c>PCRE2_ERROR_PARTIALSUBS</c> - Replacement <c>$'</c> or <c>$_</c> not supported with partial match.
     /// </summary>
     PartialSubs = PcreConstants.PCRE2_ERROR_PARTIALSUBS,
+
+    /// <summary>
+    /// <c>PCRE2_ERROR_BADOFFSETLIMITVALUE</c> - Bad offset limit value.
+    /// </summary>
+    BadOffsetLimitValue = PcreConstants.PCRE2_ERROR_BADOFFSETLIMITVALUE,
+
+    /// <summary>
+    /// <c>PCRE2_ERROR_FRESHMATCHDATA</c> - Match data object has not been used by any match function.
+    /// </summary>
+    FreshMatchData = PcreConstants.PCRE2_ERROR_FRESHMATCHDATA,
+
+    /// <summary>
+    /// <c>PCRE2_ERROR_CALLOUT_MAX</c> - The maximum error code that a match callout may return for application-defined errors.
+    /// </summary>
+    /// <remarks>
+    /// Match callout return values from here downwards are passed unchanged to the caller of the matching function (as are also <see cref="Callout"/> and <see cref="NoMatch"/>).
+    /// </remarks>
+    CalloutMax = PcreConstants.PCRE2_ERROR_CALLOUT_MAX,
 
     #endregion
 }
