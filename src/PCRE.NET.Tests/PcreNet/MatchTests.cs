@@ -2322,6 +2322,86 @@ public class MatchTests
     }
 
     [Test]
+    public void should_throw_when_callout_returns_custom_callout_specific_error_code()
+    {
+        var re = new PcreRegex(@".(?C42)");
+
+        var ex = Should.Throw<PcreCalloutException>(() => re.Match("ab", _ => (PcreCalloutResult)(PcreErrorCode.CalloutMax - 42)));
+
+        ex.ErrorCode.ShouldBe(PcreErrorCode.CalloutMax - 42);
+        ex.Message.ShouldBe($"Callout error {(int)(PcreErrorCode.CalloutMax - 42)}");
+    }
+
+    [Test]
+    public void should_throw_when_callout_returns_custom_callout_specific_error_code_ref()
+    {
+        var re = new PcreRegex(@".(?C42)");
+
+        var ex = Should.Throw<PcreCalloutException>(() => re.Match("ab".AsSpan(), _ => (PcreCalloutResult)(PcreErrorCode.CalloutMax - 42)));
+
+        ex.ErrorCode.ShouldBe(PcreErrorCode.CalloutMax - 42);
+        ex.Message.ShouldBe($"Callout error {(int)(PcreErrorCode.CalloutMax - 42)}");
+    }
+
+    [Test]
+    public void should_throw_when_callout_returns_custom_callout_specific_error_code_buf()
+    {
+        var re = new PcreRegex(@".(?C42)");
+
+        var buffer = re.CreateMatchBuffer();
+        var ex = Should.Throw<PcreCalloutException>(() => buffer.Match("ab".AsSpan(), _ => (PcreCalloutResult)(PcreErrorCode.CalloutMax - 42)));
+
+        ex.ErrorCode.ShouldBe(PcreErrorCode.CalloutMax - 42);
+        ex.Message.ShouldBe($"Callout error {(int)(PcreErrorCode.CalloutMax - 42)}");
+    }
+
+    [Test]
+    public void should_throw_when_callout_returns_custom_callout_specific_error_code_utf8()
+    {
+        var re = new PcreRegexUtf8(@".(?C42)"u8);
+
+        var ex = Should.Throw<PcreCalloutException>(() => re.Match("ab"u8, _ => (PcreCalloutResult)(PcreErrorCode.CalloutMax - 42)));
+
+        ex.ErrorCode.ShouldBe(PcreErrorCode.CalloutMax - 42);
+        ex.Message.ShouldBe($"Callout error {(int)(PcreErrorCode.CalloutMax - 42)}");
+    }
+
+    [Test]
+    public void should_throw_when_callout_returns_custom_callout_specific_error_code_buf_utf8()
+    {
+        var re = new PcreRegexUtf8(@".(?C42)"u8);
+
+        var buffer = re.CreateMatchBuffer();
+        var ex = Should.Throw<PcreCalloutException>(() => buffer.Match("ab"u8, _ => (PcreCalloutResult)(PcreErrorCode.CalloutMax - 42)));
+
+        ex.ErrorCode.ShouldBe(PcreErrorCode.CalloutMax - 42);
+        ex.Message.ShouldBe($"Callout error {(int)(PcreErrorCode.CalloutMax - 42)}");
+    }
+
+    [Test]
+    public void should_throw_when_callout_returns_custom_callout_specific_error_code_8bit()
+    {
+        var re = TestSupport.CreatePcreRegex8Bit(@".(?C42)".ToLatin1Bytes());
+
+        var ex = Should.Throw<PcreCalloutException>(() => re.Match("ab".ToLatin1Bytes(), _ => (PcreCalloutResult)(PcreErrorCode.CalloutMax - 42)));
+
+        ex.ErrorCode.ShouldBe(PcreErrorCode.CalloutMax - 42);
+        ex.Message.ShouldBe($"Callout error {(int)(PcreErrorCode.CalloutMax - 42)}");
+    }
+
+    [Test]
+    public void should_throw_when_callout_returns_custom_callout_specific_error_code_buf_8bit()
+    {
+        var re = TestSupport.CreatePcreRegex8Bit(@".(?C42)".ToLatin1Bytes());
+
+        var buffer = re.CreateMatchBuffer();
+        var ex = Should.Throw<PcreCalloutException>(() => buffer.Match("ab".ToLatin1Bytes(), _ => (PcreCalloutResult)(PcreErrorCode.CalloutMax - 42)));
+
+        ex.ErrorCode.ShouldBe(PcreErrorCode.CalloutMax - 42);
+        ex.Message.ShouldBe($"Callout error {(int)(PcreErrorCode.CalloutMax - 42)}");
+    }
+
+    [Test]
     public void should_auto_callout()
     {
         var re = new PcreRegex(@"a.c", PcreOptions.AutoCallout);

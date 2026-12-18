@@ -243,10 +243,13 @@ internal abstract unsafe class InternalRegex<TChar, TNative> : InternalRegex<TCh
                 throw new PcreCalloutException("An exception was thrown by the callout: " + calloutInterop.Exception?.Message, calloutInterop.Exception);
 
             default:
-                if (result.result_code < 0)
-                    throw new PcreMatchException((PcreErrorCode)result.result_code);
+                if (result.result_code >= 0)
+                    break;
 
-                break;
+                if (result.result_code <= PcreConstants.PCRE2_ERROR_CALLOUT_MAX)
+                    throw new PcreCalloutException((PcreErrorCode)result.result_code, $"Callout error {result.result_code}");
+
+                throw new PcreMatchException((PcreErrorCode)result.result_code);
         }
     }
 
