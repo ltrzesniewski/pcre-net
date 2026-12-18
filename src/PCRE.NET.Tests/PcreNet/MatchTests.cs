@@ -4869,9 +4869,6 @@ public class MatchTests
     [Test]
     public void pcre2_issue_976()
     {
-        // This one should probably fail in a future version
-        // https://github.com/PCRE2Project/pcre2/issues/976
-
         var regex = new PcreRegex("a(?C1)", PcreOptions.AutoCallout);
         var callouts = new List<(int Number, int InfoNumber, int PatternPosition)>();
 
@@ -4883,8 +4880,7 @@ public class MatchTests
 
         callouts.ShouldBe([
             (255, 255, 0),
-            (1, 1, 6),
-            (255, 255, 6)
+            (1, 1, 6)
         ]);
     }
 

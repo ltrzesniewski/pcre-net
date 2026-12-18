@@ -358,6 +358,9 @@ namespace PCRE
         DiffSubsOptions = -74,
         BadBackslashK = -75,
         PartialSubs = -76,
+        BadOffsetLimitValue = -77,
+        FreshMatchData = -78,
+        CalloutMax = -1000,
     }
     public class PcreException : System.Exception
     {
