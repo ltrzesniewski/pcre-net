@@ -276,11 +276,29 @@ void UpdatePcreErrorCode()
 
         foreach (var constant in Pcre2Constants.Items.Where(i => i.IsError))
         {
-            var errorMessage = errorMessages[int.Parse(constant.Value)].ToXmlDocComment();
+            var errorMessage = constant.Name switch
+            {
+                "PCRE2_ERROR_CALLOUT_MAX" => "The maximum error code that a match callout may return for application-defined errors.",
+                _                         => errorMessages[int.Parse(constant.Value)].ToXmlDocComment()
+            };
+
+            var remarks = constant.Name switch
+            {
+                "PCRE2_ERROR_CALLOUT_MAX" => """Match callout return values from here downwards are passed unchanged to the caller of the matching function (as are also <see cref="Callout"/> and <see cref="NoMatch"/>).""",
+                _                         => null
+            };
 
             writer.AppendLine("/// <summary>");
             writer.AppendLine($"/// <c>{constant.Name}</c> - {errorMessage}");
             writer.AppendLine("/// </summary>");
+
+            if (!string.IsNullOrEmpty(remarks))
+            {
+                writer.AppendLine("/// <remarks>");
+                writer.AppendLine($"/// {remarks}");
+                writer.AppendLine("/// </remarks>");
+            }
+
             writer.AppendLine($"{constant.MemberName} = PcreConstants.{constant.Name},");
             writer.AppendLine();
         }
@@ -346,9 +364,7 @@ internal readonly record struct Pcre2ErrorMessage(int Value, string Message)
 
         using var enumerator = File.ReadLines(filePath).GetEnumerator();
 
-        enumerator.AdvanceToLineContaining("compile_error_texts[] =");
-        const int compileErrorBase = 100;
-        var value = compileErrorBase;
+        enumerator.AdvanceToLineContaining("#define COMPILE_ERROR_TEXTS");
 
         while (true)
         {
@@ -357,21 +373,10 @@ internal readonly record struct Pcre2ErrorMessage(int Value, string Message)
             if (ShouldStopAtLine(line))
                 break;
 
-            if (ShouldSkipLine(line, value - compileErrorBase))
-                continue;
-
-            if (line == "#ifndef EBCDIC")
-            {
-                yield return new Pcre2ErrorMessage(value++, GetMessage(enumerator.AdvanceToNextLine()));
-                enumerator.AdvanceToLineContaining("#endif");
-                continue;
-            }
-
-            yield return new Pcre2ErrorMessage(value++, GetMessage(line));
+            yield return ParseMessageLine(line);
         }
 
-        enumerator.AdvanceToLineContaining("match_error_texts[] =");
-        value = 0;
+        enumerator.AdvanceToLineContaining("#define MATCH_ERROR_TEXTS");
 
         while (true)
         {
@@ -380,38 +385,30 @@ internal readonly record struct Pcre2ErrorMessage(int Value, string Message)
             if (ShouldStopAtLine(line))
                 break;
 
-            if (ShouldSkipLine(line, -value))
+            var errorMessage = ParseMessageLine(line);
+
+            if (errorMessage.Value == 0)
                 continue;
 
-            yield return new Pcre2ErrorMessage(value--, GetMessage(line));
+            yield return errorMessage with { Value = -errorMessage.Value };
         }
     }
 
     private static bool ShouldStopAtLine(string line)
-        => line == ";";
+        => !line.StartsWith("X(e");
 
-    private static bool ShouldSkipLine(string line, int expectedIndex)
-    {
-        if (line.StartsWith("/*", StringComparison.Ordinal) && line.EndsWith("*/", StringComparison.Ordinal))
-        {
-            if (int.TryParse(line[2..^2].Trim(), out var index) && index != expectedIndex)
-                throw new InvalidOperationException($"Unexpected position: got {index}, expected: {expectedIndex}");
-
-            return true;
-        }
-
-        return false;
-    }
-
-    private static string GetMessage(string line)
+    private static Pcre2ErrorMessage ParseMessageLine(string line)
     {
         var match = Regex.Match(
             line,
             """
-            ^ \s* " (?<message> .*? ) \\0 " \s*
-            (?:
-                /\* .* \*/ \s*
-            )? $
+            ^X \s* \( \s*
+            e(?<value>[0-9]+)
+            \s* , \s*
+            (?<message>.*?)
+            \s* \) \s*
+            (?: /\* .*? \*/ \s* )?
+            \\?$
             """,
             RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace
         );
@@ -419,7 +416,15 @@ internal readonly record struct Pcre2ErrorMessage(int Value, string Message)
         if (!match.Success)
             throw new InvalidOperationException($"Unexpected line format: {line}");
 
+        var value = int.Parse(match.Groups["value"].Value);
         var message = match.Groups["message"].Value;
+
+        message = message switch
+        {
+            "PCRE2_ERROR_BACKSLASH_C_SYNTAX_MESSAGE"                => "\\c must be followed by a printable ASCII character",
+            _ when message.StartsWith('"') && message.EndsWith('"') => message[1..^1],
+            _                                                       => throw new InvalidOperationException($"Unexpected message: {message}")
+        };
 
         message = message.Replace("\\\"", "\"")
                          .Replace("""\\""", """\""")
@@ -430,7 +435,7 @@ internal readonly record struct Pcre2ErrorMessage(int Value, string Message)
         if (message.Contains("XSTRING"))
             throw new InvalidOperationException($"Unexpected XSTRING in message: {message}");
 
-        return message;
+        return new Pcre2ErrorMessage(value, message);
     }
 
     public string ToXmlDocComment()
@@ -475,7 +480,8 @@ internal readonly record struct Pcre2ErrorMessage(int Value, string Message)
             m => Pcre2Constants.ToXmlDocSeeCref(m.Value)
         );
 
-        errorMessage = errorMessage.Replace("INT_MAX", "<see cref=\"int.MaxValue\"/>");
+        errorMessage = errorMessage.Replace("INT_MAX", "<see cref=\"int.MaxValue\"/>")
+                                   .Replace("SIZE_MAX", "<see cref=\"nuint\"/>.<c>MaxValue</c>");
 
         return errorMessage;
     }
@@ -712,6 +718,8 @@ file static class Pcre2Constants
         "PCRE2_ERROR_DIFF|SUBS|OPTIONS",
         "PCRE2_ERROR_BAD|BACKSLASH|K",
         "PCRE2_ERROR_PARTIAL|SUBS",
+        "PCRE2_ERROR_BAD|OFFSET|LIMIT|VALUE",
+        "PCRE2_ERROR_FRESH|MATCH|DATA",
 
         "PCRE2_INFO_ALL|OPTIONS",
         "PCRE2_INFO_ARG|OPTIONS",

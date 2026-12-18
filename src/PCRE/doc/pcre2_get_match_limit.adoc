@@ -1,0 +1,30 @@
+= pcre2_get_match_limit(3)
+:doctype: manpage
+:manname: pcre2_get_match_limit
+:manpurpose: get the match limit
+:manvolnum: 3
+:manmanual: PCRE2
+:mansource: PCRE2 10.50
+:docdate: 04 October 2026
+:revdate: 04 October 2026
+
+== Synopsis
+
+[source,c,role=prototype]
+----
+#include <pcre2.h>
+
+int pcre2_get_match_limit(pcre2_match_context *mcontext,
+                          uint32_t *limit);
+----
+
+== Description
+
+This function gets the match limit from a match context. The result is zero.
+Both arguments must be non-const:NULL.
+
+There is a complete description of the PCRE2 native API in the
+xref:pcre2api.adoc[`pcre2api`]
+page and a description of the POSIX API in the
+xref:pcre2posix.adoc[`pcre2posix`]
+page.

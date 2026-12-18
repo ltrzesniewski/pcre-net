@@ -4850,6 +4850,35 @@ First code unit = 'a'
 Last code unit = 'f'
 Subject length lower bound = 6
 
+# Automatic callouts following explicit callouts
+/a(?C1)/IB,auto_callout
+------------------------------------------------------------------
+        Bra
+        Callout 255 0 1
+        a
+        Callout 1 6 0
+        Ket
+        End
+------------------------------------------------------------------
+Capture group count = 0
+Options: auto_callout
+First code unit = 'a'
+Subject length lower bound = 1
+
+/a(?C255)/IB,auto_callout
+------------------------------------------------------------------
+        Bra
+        Callout 255 0 1
+        a
+        Callout 255 8 0
+        Ket
+        End
+------------------------------------------------------------------
+Capture group count = 0
+Options: auto_callout
+First code unit = 'a'
+Subject length lower bound = 1
+
 /abcde/IB,auto_callout
 ------------------------------------------------------------------
         Bra
@@ -7687,6 +7716,12 @@ No match
     a\r\nb
 No match
     a\x85b
+No match
+
+/^a.b/newline=any
+    a\x0bb
+No match
+    a\x0cb
 No match
 
 /^a.b/newline=nul
@@ -13607,6 +13642,102 @@ Starting code units: a b c d
 Last code unit = 'd'
 Subject length lower bound = 1
 
+# Whole-pattern recursion may backtrack through terminal iterators.
+
+/(?:b(?R)a|a+)/B
+------------------------------------------------------------------
+        Bra
+        Bra
+        b
+        Recurse
+        a
+        Alt
+        a+
+        Ket
+        Ket
+        End
+------------------------------------------------------------------
+    baa
+ 0: baa
+    bbaaa
+ 0: bbaaa
+    baaa
+ 0: baaa
+
+/(?:b(?0)a|a+)/B
+------------------------------------------------------------------
+        Bra
+        Bra
+        b
+        Recurse
+        a
+        Alt
+        a+
+        Ket
+        Ket
+        End
+------------------------------------------------------------------
+    baa
+ 0: baa
+
+# Local subroutine calls do not re-enter the whole pattern.
+
+/(?<r>b(?&r)a|x)a+/B
+------------------------------------------------------------------
+        Bra
+        CBra 1
+        b
+        Recurse
+        a
+        Alt
+        x
+        Ket
+        a++
+        Ket
+        End
+------------------------------------------------------------------
+    xaa
+ 0: xaa
+ 1: x
+    bxaaa
+ 0: bxaaa
+ 1: bxa
+
+# Confirm that non-terminal auto-possessification applies even with (?R)
+
+/(?:b(?R)a|a+b)/B
+------------------------------------------------------------------
+        Bra
+        Bra
+        b
+        Recurse
+        a
+        Alt
+        a++
+        b
+        Ket
+        Ket
+        End
+------------------------------------------------------------------
+
+# Confirm behaviour with character class possessification as well
+
+/(?:b(?R)a|[ac]+)/B
+------------------------------------------------------------------
+        Bra
+        Bra
+        b
+        Recurse
+        a
+        Alt
+        [ac]+
+        Ket
+        Ket
+        End
+------------------------------------------------------------------
+    baa
+ 0: baa
+
 # End of special auto-possessive tests
 
 /^A\o{1239}B/
@@ -15776,7 +15907,11 @@ Failed: error 160 at offset 12: (*VERB) not recognized or malformed
 
 /abc/use_offset_limit
     1234abcde\=offset_limit=100
- 0: abc
+Failed: error -77: bad offset limit value
+    1234abcde\=offset_limit=4294967294
+Failed: error -77: bad offset limit value
+    1234abcde\=offset_limit=4294967294,offset=4
+Failed: error -77: bad offset limit value
     1234abcde\=offset_limit=9
  0: abc
     1234abcde\=offset_limit=4
@@ -15804,12 +15939,226 @@ No match
 \= Expect error
     1234abcde\=offset_limit=4
 Failed: error -56: offset limit set without PCRE2_USE_OFFSET_LIMIT
+    1234abcde\=offset_limit=100
+Failed: error -77: bad offset limit value
 
 /^\w/m,use_offset_limit
     \n..\naa\=offset_limit=3
 No match
     \n..\naa\=offset_limit=4
  0: a
+
+# FIRSTLINE and offset limits must both constrain the starting position.
+
+/b/firstline,use_offset_limit,newline=lf
+    ab\nb\=offset_limit=0
+No match
+    ab\nb\=offset_limit=1
+ 0: b
+    ab\nb\=offset_limit=2
+ 0: b
+    ab\nb\=offset_limit=4
+ 0: b
+    ab\nb
+ 0: b
+    b\nb\=offset_limit=0
+ 0: b
+    a\nb\=offset_limit=3
+No match
+    ab\=offset_limit=0
+No match
+    ab\=offset_limit=2
+ 0: b
+    ab\nb\=offset=1,offset_limit=0
+No match
+    ab\nb\=offset=1,offset_limit=1
+ 0: b
+    a\nab\=offset=2,offset_limit=2
+No match
+    a\nab\=offset=2,offset_limit=3
+ 0: b
+    a\nb\=offset=2,offset_limit=2
+ 0: b
+
+/b/firstline,use_offset_limit,newline=lf,no_start_optimize
+    ab\nb\=offset_limit=0
+No match
+    ab\nb\=offset_limit=1
+ 0: b
+    ab\nb\=offset_limit=2
+ 0: b
+    ab\nb\=offset_limit=4
+ 0: b
+    ab\nb
+ 0: b
+    b\nb\=offset_limit=0
+ 0: b
+    a\nb\=offset_limit=3
+No match
+    ab\=offset_limit=0
+No match
+    ab\=offset_limit=2
+ 0: b
+    ab\nb\=offset=1,offset_limit=0
+No match
+    ab\nb\=offset=1,offset_limit=1
+ 0: b
+    a\nab\=offset=2,offset_limit=2
+No match
+    a\nab\=offset=2,offset_limit=3
+ 0: b
+    a\nb\=offset=2,offset_limit=2
+ 0: b
+
+/\n/firstline,use_offset_limit,newline=lf
+    a\nb\=offset_limit=0
+No match
+    a\nb\=offset_limit=1
+ 0: \x0a
+    a\nb\=offset_limit=3
+ 0: \x0a
+
+/b\nc/firstline,use_offset_limit,newline=lf
+    ab\nc\=offset_limit=0
+No match
+    ab\nc\=offset_limit=1
+ 0: b\x0ac
+    ab\n\=offset_limit=1,ps
+Partial match: b\x0a
+    ab\n\=offset_limit=1,ph
+Partial match: b\x0a
+
+/b/firstline,use_offset_limit,newline=crlf
+    ab\r\nb\=offset_limit=0
+No match
+    ab\r\nb\=offset_limit=1
+ 0: b
+    ab\r\nb\=offset_limit=2
+ 0: b
+    ab\r\nb\=offset_limit=5
+ 0: b
+    ab\r\nb\=offset_limit=50
+Failed: error -77: bad offset limit value
+    ab\r\nb
+ 0: b
+    a\r\nb\=offset_limit=4
+No match
+    b\r\nb\=offset_limit=0
+ 0: b
+    ab\=offset_limit=1
+ 0: b
+    ab\r\=offset_limit=1
+ 0: b
+
+# The scan limit is inclusive, and does not truncate the match.
+
+/\r\n/firstline,use_offset_limit,newline=crlf
+    a\r\nb\=offset_limit=0
+No match
+    a\r\nb\=offset_limit=1
+ 0: \x0d\x0a
+    a\r\nb\=offset_limit=2
+ 0: \x0d\x0a
+    \r\nb\=offset_limit=0
+ 0: \x0d\x0a
+
+/b\r\nc/firstline,use_offset_limit,newline=crlf
+    ab\r\nc\=offset_limit=0
+No match
+    ab\r\nc\=offset_limit=1
+ 0: b\x0d\x0ac
+    ab\r\n\=offset_limit=1,ps
+Partial match: b\x0d\x0a
+    ab\r\n\=offset_limit=1,ph
+Partial match: b\x0d\x0a
+
+/(?:)/firstline,use_offset_limit,newline=lf,no_start_optimize
+    abc\=offset=2,offset_limit=1
+No match
+    abc\=offset=2,offset_limit=2
+ 0: 
+    abc\=offset=3,offset_limit=3
+ 0: 
+    \=offset_limit=0
+ 0: 
+
+/(?:)/firstline,use_offset_limit,newline=crlf,no_start_optimize
+    abc\=offset=2,offset_limit=1
+No match
+    abc\=offset=2,offset_limit=2
+ 0: 
+    abc\=offset=3,offset_limit=3
+ 0: 
+    \=offset_limit=0
+ 0: 
+
+# CRLF at the subject end, adjacent lone CRs, and a shortened scan.
+
+/\r\n\r?/firstline,use_offset_limit,newline=crlf
+    a\r\n\=offset_limit=0
+No match
+    a\r\n\=offset_limit=1
+ 0: \x0d\x0a
+    a\r\n\=offset_limit=2
+ 0: \x0d\x0a
+    a\r\n\=offset_limit=3
+ 0: \x0d\x0a
+    a\r\n\r\=offset_limit=0
+No match
+    a\r\n\r\=offset_limit=1
+ 0: \x0d\x0a\x0d
+    a\r\n\r\=offset_limit=2
+ 0: \x0d\x0a\x0d
+    a\r\n\r\=offset_limit=4
+ 0: \x0d\x0a\x0d
+    a\r\r\n\=offset_limit=1
+No match
+    a\r\r\n\=offset_limit=2
+ 0: \x0d\x0a
+    a\r\r\n\=offset_limit=3
+ 0: \x0d\x0a
+    a\r\r\n\=offset_limit=4
+ 0: \x0d\x0a
+    a\r\n\rxxxxxxxx\=offset_limit=0
+No match
+    a\r\n\rxxxxxxxx\=offset_limit=1
+ 0: \x0d\x0a\x0d
+    a\r\n\rxxxxxxxx\=offset_limit=2
+ 0: \x0d\x0a\x0d
+
+/\n/firstline,use_offset_limit,newline=crlf
+    a\r\n\=offset_limit=1
+No match
+    a\r\n\=offset_limit=2
+No match
+    a\r\n\=offset_limit=3
+No match
+    a\r\n\=offset=2,offset_limit=1
+No match
+    a\r\n\=offset=2,offset_limit=2
+ 0: \x0a
+    a\r\n\=offset=2,offset_limit=3
+ 0: \x0a
+
+/\r\z/firstline,use_offset_limit,newline=crlf,no_start_optimize
+    a\r\=offset_limit=0
+No match
+    a\r\=offset_limit=1
+ 0: \x0d
+    a\r\=offset_limit=2
+ 0: \x0d
+    a\r\n\r\=offset_limit=2
+No match
+    a\r\n\r\=offset_limit=3
+No match
+    a\r\n\r\=offset_limit=4
+No match
+    a\r\n\r\=offset=3,offset_limit=2
+No match
+    a\r\n\r\=offset=3,offset_limit=3
+ 0: \x0d
+    a\r\n\r\=offset=3,offset_limit=4
+ 0: \x0d
 
 /abcd/null_context
     abcd\=null_context
@@ -16519,6 +16868,50 @@ Failed: error -55 at offset 3 in replacement: requested value is not set
 ** Invalid value in "offset_limit=1100000000000000000000"
     \=copy=11000000000
 ** Invalid value in "copy=11000000000"
+    \=callout_fail=4294967295
+ 0: 
+ 1: 
+ 2: 
+ 3: 
+    \=callout_fail=4294967296
+** Invalid value in "callout_fail=4294967296"
+    \=callout_fail=1:4294967295
+ 0: 
+ 1: 
+ 2: 
+ 3: 
+    \=callout_fail=1:4294967296
+** Invalid value in "callout_fail=1:4294967296"
+    \=callout_data=2147483647
+ 0: 
+ 1: 
+ 2: 
+ 3: 
+    \=callout_data=2147483648
+** Invalid value in "callout_data=2147483648"
+    \=callout_data=-2147483648
+ 0: 
+ 1: 
+ 2: 
+ 3: 
+    \=callout_data=-2147483649
+** Invalid value in "callout_data=-2147483649"
+    \=copy=2147483647
+ 0: 
+ 1: 
+ 2: 
+ 3: 
+Copy substring 2147483647 failed (-49): unknown substring
+Get substring 2147483647 length failed (-49): unknown substring
+    \=copy=2147483648
+** Invalid value in "copy=2147483648"
+    \=depth_limit=4294967295
+ 0: 
+ 1: 
+ 2: 
+ 3: 
+    \=depth_limit=4294967296
+** Invalid value in "depth_limit=4294967296"
 
 /(*MARK:A\x00b)/mark
     abc
@@ -17025,6 +17418,54 @@ No match
     aaa
  0: a
 
+/a+?(*THEN)/endanchored
+    aa
+ 0: a
+    aaaa
+ 0: a
+
+/a+?b|a+?(*THEN:arg)/endanchored
+    aaxaa
+ 0: a
+    aaxaab
+ 0: aab
+
+/a+?(?:b(*THEN)c|c(*THEN)b)/endanchored
+    aaabcaaacbaaabc
+ 0: aaabc
+
+/a+?(*SKIP)/endanchored
+    aa
+ 0: a
+    aaaa
+ 0: a
+
+/a+?b|a+?(*SKIP:arg)/endanchored
+    aaxaa
+ 0: aa
+    aaxaab
+ 0: aab
+
+/a+?(?:b(*SKIP)c|c(*SKIP)b)/endanchored
+    aaabcaaacbaaabc
+ 0: aaabc
+
+/a+?(*PRUNE)/endanchored
+    aa
+ 0: a
+    aaaa
+ 0: a
+
+/a+?b|a+?(*PRUNE:arg)/endanchored
+    aaxaa
+ 0: a
+    aaxaab
+ 0: aab
+
+/a+?(?:b(*PRUNE)c|c(*PRUNE)b)/endanchored
+    aaabcaaacbaaabc
+ 0: aaabc
+
 # Check auto-anchoring when there is a group that is never obeyed at
 # the start of a branch.
 
@@ -17340,6 +17781,182 @@ Failed: error -37: callout error code
     ABC\=callout_error=1
 --->ABC
   1 ^^      B
+Failed: error -37: callout error code
+
+# Callout return values. A positive value causes backtracking and zero lets
+# matching continue. PCRE2_ERROR_NOMATCH ends the match with "no match". Other
+# values from -2 to -999 are reserved, and end the match with
+# PCRE2_ERROR_CALLOUT. Values at or below PCRE2_ERROR_CALLOUT_MAX (-1000) end
+# the match and are returned unchanged.
+
+/(?C1)a/
+    a\=callout_data=-1
+--->a
+  1 ^     a
+Callout data = -1
+No match
+    a\=callout_data=-2
+--->a
+  1 ^     a
+Callout data = -2
+Failed: error -37: callout error code
+    a\=callout_data=-37
+--->a
+  1 ^     a
+Callout data = -37
+Failed: error -37: callout error code
+    a\=callout_data=-47
+--->a
+  1 ^     a
+Callout data = -47
+Failed: error -37: callout error code
+    a\=callout_data=-79
+--->a
+  1 ^     a
+Callout data = -79
+Failed: error -37: callout error code
+    a\=callout_data=-993
+--->a
+  1 ^     a
+Callout data = -993
+Failed: error -37: callout error code
+    a\=callout_data=-994
+--->a
+  1 ^     a
+Callout data = -994
+Failed: error -37: callout error code
+    a\=callout_data=-998
+--->a
+  1 ^     a
+Callout data = -998
+Failed: error -37: callout error code
+    a\=callout_data=-999
+--->a
+  1 ^     a
+Callout data = -999
+Failed: error -37: callout error code
+    a\=callout_data=-1000
+--->a
+  1 ^     a
+Callout data = -1000
+Failed: error -1000: callout-defined error
+    a\=callout_data=-2147483648
+--->a
+  1 ^     a
+Callout data = -2147483648
+Failed: error -2147483648: callout-defined error
+
+# Values that the interpreter uses internally must not be acted on when a
+# callout returns them from inside groups and assertions.
+
+/(?=(?C1)a)a/
+    a\=callout_data=-999
+--->a
+  1 ^     a
+Callout data = -999
+Failed: error -37: callout error code
+
+/(?=(a)(*ACCEPT))(?=(?C1)b)/
+    ab\=callout_data=-999
+--->ab
+  1 ^      b
+Callout data = -999
+Failed: error -37: callout error code
+
+/(?:(?C1)a)++b/no_start_optimize
+    b\=callout_data=-998
+--->b
+  1 ^     a
+Callout data = -998
+Failed: error -37: callout error code
+
+/(?!(?C1)x)a/
+    a\=callout_data=-1
+--->a
+  1 ^     x
+Callout data = -1
+No match
+    a\=callout_data=-997
+--->a
+  1 ^     x
+Callout data = -997
+Failed: error -37: callout error code
+
+/(a|ab)(?C1)c/
+    abc\=callout_data=-996
+--->abc
+  1 ^^      c
+Callout data = -996
+Failed: error -37: callout error code
+
+/(?!aa(*SKIP)x)(?C1)./
+    aabcd\=callout_data=-995
+--->aabcd
+  1 ^         .
+Callout data = -995
+Failed: error -37: callout error code
+
+/^(*MARK:A)(?C1)a/
+    a\=callout_data=-994
+--->a
+  1 ^     a
+Latest Mark: A
+Callout data = -994
+Failed: error -37: callout error code
+
+/(?:(?C1)ab|ac)|(*THEN)z/
+    ac\=callout_data=-993
+--->ac
+  1 ^      a
+Callout data = -993
+Failed: error -37: callout error code
+
+# A callout's "no match" or reserved value must not be reported as a partial
+# match found at an earlier starting position.
+
+/xab|a(?C1)/no_start_optimize
+    xa\=ps,callout_data=-1
+--->xa
+  1  ^^    End of pattern
+Callout data = -1
+No match
+    xa\=ps,callout_data=-2
+--->xa
+  1  ^^    End of pattern
+Callout data = -2
+Failed: error -37: callout error code
+
+# A callout's "no match" or reserved value at the end of the subject must not
+# be reported as a hard or soft partial match.
+
+/a(?C1)b/
+    a\=ph
+--->a
+  1 ^^    b
+Partial match: a
+    a\=ph,callout_data=-1
+--->a
+  1 ^^    b
+Callout data = -1
+No match
+    a\=ph,callout_data=-2
+--->a
+  1 ^^    b
+Callout data = -2
+Failed: error -37: callout error code
+    a\=ps
+--->a
+  1 ^^    b
+Partial match: a
+    a\=ps,callout_data=-1
+--->a
+  1 ^^    b
+Callout data = -1
+No match
+    a\=ps,callout_data=-2
+--->a
+  1 ^^    b
+Callout data = -2
 Failed: error -37: callout error code
 
 # ----------------------------------------------------------------------
@@ -19192,7 +19809,7 @@ Failed: error -75: disallowed use of \K in lookaround
  0: 
 \= Expect error     
     abc\=null_subject
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
 
 //replace=[20]
     abc\=null_replacement
@@ -19209,11 +19826,44 @@ Failed: error -51: NULL argument passed with non-zero length
 /X*/g,replace=xy
 \= Expect error
     >X<\=null_replacement
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
 
 /X+/replace=[20]
     >XX<\=null_replacement
  1: ><
+
+# A NULL output buffer is permitted when the buffer length is zero. This is the
+# natural way to make a sizing call with substitute_overflow_length.
+
+/a/substitute_overflow_length
+    xay\=replace=[0]b,null_substitute_buffer
+Failed: error -48: no more memory: 4 code units are needed
+    xay\=replace=[0]b,null_substitute_buffer,offset=1
+Failed: error -48: no more memory: 4 code units are needed
+    xyz\=replace=[0]b,null_substitute_buffer
+Failed: error -48: no more memory: 4 code units are needed
+    \=replace=[0]b,null_substitute_buffer
+Failed: error -48: no more memory: 1 code units are needed
+    \=replace=[0]b,null_substitute_buffer,null_subject
+Failed: error -48: no more memory: 1 code units are needed
+    aaa\=replace=[0]bb,null_substitute_buffer,global
+Failed: error -48: no more memory: 7 code units are needed
+    ay\=replace=[0],null_substitute_buffer,substitute_literal,substitute_replacement_only
+Failed: error -48: no more memory: 1 code units are needed
+    ay\=replace=[0]\Uzz,null_substitute_buffer,substitute_extended
+Failed: error -48: no more memory: 4 code units are needed
+
+/a/
+\= Expect no more memory, without a length
+    xay\=replace=[0]b,null_substitute_buffer
+Failed: error -48: no more memory
+\= Expect PCRE2_ERROR_NULL (NULL output buffer with a non-zero length)
+    xay\=replace=[10]b,null_substitute_buffer
+Failed: error -51: NULL argument passed
+    xay\=replace=b,null_substitute_buffer
+Failed: error -51: NULL argument passed
+    xay\=replace=[10]b,null_substitute_buffer,substitute_overflow_length
+Failed: error -51: NULL argument passed
 
 # --------- 
 
@@ -20661,6 +21311,18 @@ No match
         Ket
         End
 ------------------------------------------------------------------
+
+/^(?:(?<n>a)|(?<n>b)|(?<m>c))(*scs:(<n>,'n',2,<m>,3)[ab])$/dupnames
+    a
+ 0: a
+ 1: a
+    b
+ 0: b
+ 1: <unset>
+ 2: b
+\= Expect no match
+    c
+No match
 
 # Tests for pcre2_set_optimize()
 
@@ -22462,6 +23124,67 @@ No match
  0: abababababab
  1: ab
 
+# A non-exact possessive range repeat of a back reference needs an extra JIT
+# local for its counter. The JIT used to read the repeat bounds from the wrong
+# offset, and omitted the local if the misread values were equal. The literal
+# after the repeat makes them equal: \x00 for the 8-bit library, and \x1d
+# (OP_CHAR) or \x1e (OP_CHARI) for the 16-bit and 32-bit libraries.
+
+/(a+)\1{2,}+\x00a/
+    aaa\x00a
+ 0: aaa\x00a
+ 1: a
+    xaaaaaa\x00a
+ 0: aaaaaa\x00a
+ 1: aa
+
+/(a+)\1{2,}+\x1da/
+    aaa\x1da
+ 0: aaa\x1da
+ 1: a
+    xaaaaaa\x1da
+ 0: aaaaaa\x1da
+ 1: aa
+
+/(?i)(a+)\1{2,}+\x00a/
+    AaA\x00a
+ 0: AaA\x00a
+ 1: A
+
+/(?i)(a+)\1{2,}+\x1ea/
+    aAa\x1ea
+ 0: aAa\x1ea
+ 1: a
+
+/(?:(?<n>a+)|(?<n>b+))\k<n>{2,}+\x00a/dupnames
+    aaa\x00a
+ 0: aaa\x00a
+ 1: a
+    bbb\x00a
+ 0: bbb\x00a
+ 1: <unset>
+ 2: b
+
+/(?:(?<n>a+)|(?<n>b+))\k<n>{2,}+\x1da/dupnames
+    aaa\x1da
+ 0: aaa\x1da
+ 1: a
+    bbb\x1da
+ 0: bbb\x1da
+ 1: <unset>
+ 2: b
+
+/(?i)(?:(?<n>a+)|(?<n>b+))\k<n>{2,}+\x00a/dupnames
+    AaA\x00a
+ 0: AaA\x00a
+ 1: A
+
+/(?i)(?:(?<n>a+)|(?<n>b+))\k<n>{2,}+\x1ea/dupnames
+    BbB\x1ea
+ 0: BbB\x1ea
+ 1: <unset>
+ 2: B
+
 # --------------
 
 # Attempt at full coverage of the substitution buffer-management code - not
@@ -23406,6 +24129,61 @@ No match
   abcde
  0: abcde
 
+/^(?1(<n>,'n',<n>,2))(?(DEFINE)((?<n>.)(?<n>.)))/B,dupnames
+------------------------------------------------------------------
+        Bra
+        ^
+        Recurse
+      2 Capture ref
+      3 Capture ref
+        Cond
+        Cond false
+        CBra 1
+        CBra 2
+        Any
+        Ket
+        CBra 3
+        Any
+        Ket
+        Ket
+        Ket
+        Ket
+        End
+------------------------------------------------------------------
+  ab
+ 0: ab
+ 1: <unset>
+ 2: a
+ 3: b
+
+/^(?&r(<n>,'n',2))$(?(DEFINE)(?<r>(?<n>.)(?<n>.)))/B,dupnames
+------------------------------------------------------------------
+        Bra
+        ^
+        Recurse
+      2 Capture ref
+      3 Capture ref
+        $
+        Cond
+        Cond false
+        CBra 1
+        CBra 2
+        Any
+        Ket
+        CBra 3
+        Any
+        Ket
+        Ket
+        Ket
+        Ket
+        End
+------------------------------------------------------------------
+  ab
+ 0: ab
+ 1: <unset>
+ 2: a
+ 3: b
+
 /<(?:[^<>]*?(?:(AB)[^<>]*|)(?:|(?R(1))))+>/
   <aa<bb>cc<dd>ee>
  0: <aa<bb>cc<dd>ee>
@@ -23486,6 +24264,360 @@ No match
  2: 
  3: 
 
+# Returned groups that are unset after the call are not counted (#1048).
+
+/(?&r(2))(x)?(?(DEFINE)(?<r>(a)))/
+    a
+ 0: a
+
+/^(?&r(2))(?(DEFINE)(?<r>(x)?(a)))/
+    a
+ 0: a
+    a\=ovector=1
+ 0: a
+
+/^(?&r(2,3))(?(DEFINE)(?<r>(x)?(y)?(a)))/
+    xa
+ 0: xa
+ 1: <unset>
+ 2: x
+
+/^(?&r(2,4))(?(DEFINE)(?<r>(a)(b)?(c)?))/
+    a
+ 0: a
+ 1: <unset>
+ 2: a
+
+/^(b)(?&r(3))(?(DEFINE)(?<r>(x)?(a)))/
+    ba
+ 0: ba
+ 1: b
+
+/(?(DEFINE)(?<r>(x)?a))^(b)(?&r(2))/
+    ba
+ 0: ba
+ 1: <unset>
+ 2: <unset>
+ 3: b
+
+/^(?(R)(x)?(a)|(?R(1))!)/
+    a!
+ 0: a!
+
+# A called group that returns itself keeps its unset or set status, inside and after.
+
+/^(?1(1))(?:\1S|U)$(?(DEFINE)(a(?:\1S|U)))/
+    aUU
+ 0: aUU
+\= Expect no match
+    aUaUS
+No match
+
+/^(a(?:\1S|U))(?1(1))\1$/
+    aUaaUSaU
+ 0: aUaaUSaU
+ 1: aU
+\= Expect no match
+    aUaaUSaaUS
+No match
+
+/^(?:(?&r(2))x|aa)(?(DEFINE)(?<r>(.)(.)(*ACCEPT)(.)))/
+    abx
+ 0: abx
+ 1: <unset>
+ 2: a
+    aby
+No match
+
+/^(?:(?&r(2,3))x|aa)(?(DEFINE)(?<r>(.)(.)(*ACCEPT)(.)))/
+    abx
+ 0: abx
+ 1: <unset>
+ 2: a
+ 3: b
+    aby
+No match
+
+/^(?:(?&r(3,4))x|aa)(?(DEFINE)(?<r>(.)(.)(*ACCEPT)(.)))/
+    abx
+ 0: abx
+ 1: <unset>
+ 2: <unset>
+ 3: b
+    aby
+No match
+
+/(a(?R(1)))*+b/
+    aaab
+ 0: b
+
+/(?:(a)((?1(2)))++X|k)/
+    aak
+ 0: k
+\= Expect no match
+    aaaa
+No match
+
+/(a(?R(1))){2,}+b/
+\= Expect no match
+    aaab
+No match
+
+/(a(?1(1))?b|)*+c/
+    aabbabc
+ 0: aabbabc
+ 1: 
+
+/(a(?1(1))?b)*+c/
+    aabbabc
+ 0: aabbabc
+ 1: ab
+
+/((a(?R(1,2)))*+)*+b/
+    aaab
+ 0: b
+ 1: 
+
+/(a(?R(1))|z(?R(1)))*+b/
+    aaazb
+ 0: b
+
+/(a(*MARK:m)(?R(1)))*+b/mark
+    aaab
+ 0: b
+
+/(a\K(?R(1)))*+b/
+    aaab
+ 0: b
+
+/(?:(a(?1(1))?b)*+X|)(?(1)yes|no)/
+    abXyes
+ 0: abXyes
+ 1: ab
+    aabbno
+ 0: no
+
+/(?C1)(?:(a(?1(1))?b)*+X|)(?(1)yes|no)/
+    abXyes\=callout_none
+ 0: abXyes
+ 1: ab
+    aabbno\=callout_none
+ 0: no
+
+# (*ACCEPT) in a called group must skip the whole list of returned groups,
+# including groups that were not set by the call, and count only those that
+# are set.
+
+/^(?&r(4))b$(?(DEFINE)(?<r>(a)(*ACCEPT)(b)(c)))/
+    ab
+ 0: ab
+
+/^(?&r(2,4))b$(?(DEFINE)(?<r>(a)(*ACCEPT)(b)(c)))/
+    ab
+ 0: ab
+ 1: <unset>
+ 2: a
+
+/^(?&r(3))b$(?(DEFINE)(?<r>(a)(*ACCEPT)(c)))/
+    ab
+ 0: ab
+
+/^(?&r(2))b$(?(DEFINE)(?<r>(*ACCEPT)(a)))/
+    b
+ 0: b
+
+/^(?&r(1))b$(?(DEFINE)(?<r>(a)(*ACCEPT)x))/
+    ab
+ 0: ab
+
+/(a)(?2(3))\1\3(?(DEFINE)(b(c)(*ACCEPT)x))/
+    abcac
+ 0: abcac
+ 1: a
+ 2: <unset>
+ 3: c
+\= Expect no match
+    abcab
+No match
+
+/(?1(3))(?1(2))(?(DEFINE)((a)(*ACCEPT)|(b)))!/
+    ba!
+ 0: ba!
+ 1: <unset>
+ 2: a
+ 3: b
+
+# A group in a lookahead, called with a list of groups to return, returns them at (*ACCEPT).
+
+/(?=(?<r>(.)(*ACCEPT)x))a(?&r(2))\2$/
+    abb
+ 0: abb
+ 1: a
+ 2: b
+\= Expect no match
+    aba
+No match
+
+# A group returned by an (*ACCEPT) call that is later abandoned is unset.
+
+/^(?:(?&r(2))X|a)(?(2)Y|b)$(?(DEFINE)(?<r>(a)(*ACCEPT)x))/
+    ab
+ 0: ab
+\= Expect no match
+    aY
+No match
+
+/^(?:(?&r(2))X|a)(?(2)Y|b)$(?(DEFINE)(?<r>(a(*ACCEPT)x)))/
+    ab
+ 0: ab
+\= Expect no match
+    aY
+No match
+
+# Groups that are open at (*ACCEPT) in a called group are closed, if they were
+# opened within the call, so that they can be returned. The called group itself
+# and groups opened by the caller are not closed.
+
+/^(?&r(2))b\2$(?(DEFINE)(?<r>(a(*ACCEPT)x)))/
+    aba
+ 0: aba
+ 1: <unset>
+ 2: a
+\= Expect no match
+    abb
+No match
+
+/^(?&r(2,3))\2\3$(?(DEFINE)(?<r>(a(b(*ACCEPT)c))))/
+    ababb
+ 0: ababb
+ 1: <unset>
+ 2: ab
+ 3: b
+
+/^(?&r(3))\3(?(2)x|y)$(?(DEFINE)(?<r>(a(b(*ACCEPT)c))))/
+    abby
+ 0: abby
+ 1: <unset>
+ 2: <unset>
+ 3: b
+\= Expect no match
+    abbx
+No match
+
+/^(?&r(1,2))(?(1)x|y)(?(DEFINE)(?<r>(a(*ACCEPT)b)))/
+    ay
+ 0: ay
+ 1: <unset>
+ 2: a
+\= Expect no match
+    ax
+No match
+
+/^(x(?<r>a(*ACCEPT)b){0}(?&r(1))(?(1)y|z))/
+    xaz
+ 0: xaz
+ 1: xaz
+\= Expect no match
+    xay
+No match
+
+/(?(R)(a(*ACCEPT)x)|(?R(1))b\1)/
+    aba
+ 0: aba
+ 1: a
+
+/^(?&r(3))\3$(?(DEFINE)(?<r>(?&s(3)))(?<s>(a(*ACCEPT)x)))/
+    aa
+ 0: aa
+ 1: <unset>
+ 2: <unset>
+ 3: a
+
+/^(?(DEFINE)(?=(?<r>(a(*ACCEPT)x))))(?&r(2))b\2$/
+    aba
+ 0: aba
+ 1: <unset>
+ 2: a
+
+# Groups closed by (*ACCEPT) are restored when they are not returned.
+
+/^(?&r)b(?(DEFINE)(?<r>(a(*ACCEPT)x)))/
+    ab
+ 0: ab
+
+/^(?&r(2))(?&r)\2$(?(DEFINE)(?<r>(.(*ACCEPT)x)))/
+    aba
+ 0: aba
+ 1: <unset>
+ 2: a
+\= Expect no match
+    abb
+No match
+
+# (*ACCEPT) in an assertion within a called group closes the open groups, as
+# it does outside a called group, and as when they are closed explicitly.
+
+/^(?1)(?(DEFINE)((?=(a(*ACCEPT)b))a(?(2)Y|N)))/
+    aY
+ 0: aY
+\= Expect no match
+    aN
+No match
+
+/^(?1)(?(DEFINE)((?=(a)(*ACCEPT)b)a(?(2)Y|N)))/
+    aY
+ 0: aY
+\= Expect no match
+    aN
+No match
+
+/^(?1)$(?(DEFINE)((?(?=(a(*ACCEPT)b))a\2|c)))/
+    aa
+ 0: aa
+
+# Within a call, an assertion keeps its captures whether or not the call has a
+# return list. Only the listed groups are returned from the call.
+
+/^(?:L(?&r(2))\2|N(?&r))$(?(DEFINE)(?<r>(?=(a(*ACCEPT)b))a(?(2)Y|N)))/
+    LaYa
+ 0: LaYa
+ 1: <unset>
+ 2: a
+    NaY
+ 0: NaY
+\= Expect no match
+    LaNa
+No match
+    NaN
+No match
+
+# The capture is kept within the inner call, which does not return it, so the
+# outer call returns it unset.
+
+/^(?&r(3))(?(3)Y|N)$(?(DEFINE)(?<r>(?&s))(?<s>(?=(a(*ACCEPT)b))a(?(3)Y|N)))/
+    aYN
+ 0: aYN
+\= Expect no match
+    aNN
+No match
+
+# (*ACCEPT) in a call within an assertion ends the call, which returns only the
+# listed groups to the assertion.
+
+/^(?1)$(?(DEFINE)((?=(?2))a(?(3)Y|N))((a(*ACCEPT)b)))/
+    aN
+ 0: aN
+\= Expect no match
+    aY
+No match
+
+/^(?1)$(?(DEFINE)((?=(?2(3)))a(?(3)Y|N))((a(*ACCEPT)b)))/
+    aY
+ 0: aY
+\= Expect no match
+    aN
+No match
+
 # Test each syntax used for recursion
 
 /(?(R)(Sat)urday|(?R(1)),\1)/
@@ -23548,7 +24680,7 @@ Failed: error 217 at offset 27: expected capture group number or name
 # Test that a memory leak has been fixed
 /x/replace=r,substitute_matched
     x\=null_subject
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
 
 # Test that a couple of double frees have been fixed
 /foo/replace=bar,substitute_matched
@@ -23583,7 +24715,7 @@ Failed: error -51: NULL argument passed with non-zero length
     foo\=zero_terminate
  1: <foo>
     \=null_subject,zero_terminate
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
     foo|bar\=offset=1
  2: f<oo>|<bar>
 
@@ -23595,7 +24727,7 @@ Failed: error -51: NULL argument passed with non-zero length
     foo\=zero_terminate
  1: <foo>
     \=null_subject,zero_terminate
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
     foo|bar\=offset=1
  2: f<oo>|<bar>
 
@@ -23607,21 +24739,21 @@ Failed: error -51: NULL argument passed with non-zero length
     foo\=zero_terminate
  1: <foo>
     \=null_subject,zero_terminate
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
     foo|bar\=offset=1
  2: f<oo>|<bar>
 
 /\w+|^$/replace=<$&>,global,substitute_matched,null_substitute_match_data
     :::
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
     \=null_subject
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
     foo\=zero_terminate
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
     \=null_subject,zero_terminate
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
     foo|bar\=offset=1
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
 
 # Now some NULL context tests
 
@@ -23639,9 +24771,9 @@ Failed: error -51: NULL argument passed with non-zero length
     foo\=null_context,substitute_matched
  1: <foo>
     :::\=null_context,null_substitute_match_data,substitute_matched
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
     foo\=null_context,null_substitute_match_data,substitute_matched
-Failed: error -51: NULL argument passed with non-zero length
+Failed: error -51: NULL argument passed
 
 # Failed matches: no-match; partial; other failure (callout-triggered)
 
@@ -23724,6 +24856,22 @@ Failed: error -72: substitute subject differs from prior match call
  1: X::textY
 
 # --------------
+# An unterminated \Q applies to one replacement, not to those for later matches
+# --------------
+
+/x/g,replace=\Qabc,substitute_extended
+    xx
+ 2: abcabc
+
+/x/g,replace=\Qa$$,substitute_extended
+    xxx
+ 3: a$$a$$a$$
+
+/x/g,replace=\Qa\Eb,substitute_extended
+    xx
+ 2: abab
+
+# --------------
 # Tests for substitution with partial
 # --------------
 
@@ -23769,12 +24917,522 @@ Failed: error -76 at offset 3 in replacement: replacement $' or $_ not supported
 Failed: error -76 at offset 3 in replacement: replacement $' or $_ not supported with partial match
         here: >$' |<--| <
 
+# (*ACCEPT) inside a group that is called as a subroutine ends only the
+# subroutine, even when the group itself is inside an assertion.
+
+/(?=(a|(*ACCEPT))(?1)x)/
+    a
+ 0: 
+ 1: 
+
+/(?=(()|(*ACCEPT))(?1)x)/
+    a
+ 0: 
+ 1: 
+
+/(?=(a|(*ACCEPT))(?1)x)a/
+    a
+ 0: a
+ 1: 
+
+/^(?!(a|(*ACCEPT))(?1)x)/
+    a
+No match
+
+/(?<=(a|(*ACCEPT))(?1)x)/
+    a
+ 0: 
+ 1: 
+
+# An assertion entered inside the subroutine is still ended by (*ACCEPT).
+
+/(?1)(?(DEFINE)((?=a(*ACCEPT)x)a))/
+    a
+ 0: a
+
+/(?1)(?(DEFINE)((?=(a)(*ACCEPT)x)a))/
+    a
+ 0: a
+
+/(?1)(?(DEFINE)((?(?=a(*ACCEPT)x)a|b)))/
+    a
+ 0: a
+    b
+ 0: b
+
+/(?(?=(a|(*ACCEPT))(?1)x)a|b)/
+    a
+ 0: a
+ 1: 
+    b
+No match
+
+# A group inside an assertion that is called from outside any assertion. The
+# interpreter used to return an internal code (-999) here.
+
+/(?=(b|(*ACCEPT)))(?1)x/
+    ax
+ 0: x
+ 1: 
+    bx
+ 0: bx
+ 1: b
+
+/(?!(b|(*ACCEPT)))|(?1)a/
+    a
+ 0: a
+
+/(a)(*scs:(1)(b|(*ACCEPT)))(?2)a/
+    aa
+ 0: aa
+ 1: a
+ 2: 
+
+# An assertion inside a subroutine must not cause an early subroutine return.
+
+/(?1)(?(DEFINE)((?!a(*ACCEPT)x)a))/
+\= Expect no match
+    a
+No match
+
+/(?1)(?(DEFINE)((?=a(*ACCEPT)x)ab))/
+    ab
+ 0: ab
+
+# Conditional assertion inside a recursion must not end the call.
+
+/(?1)(?(DEFINE)((?(?=a(*ACCEPT)x)ab|c)))/
+    ab
+ 0: ab
+
+/(?1)(?(DEFINE)((?(?!a(*ACCEPT)x)c|ab)))/
+    ab
+ 0: ab
+
+# Scan-substring assertion inside a recursion must not end the call.
+
+/(a)(?2)(?(DEFINE)((*scs:(1)a(*ACCEPT)x)b))/
+    ab
+ 0: ab
+ 1: a
+
+# Non-atomic assertion, lookbehind, and intervening group-frame controls.
+
+/(?1)(?(DEFINE)((*napla:a(*ACCEPT)x)ab))/
+    ab
+ 0: ab
+
+/aa(?1)(?(DEFINE)((?<=a(*ACCEPT)x)b))/
+    aab
+ 0: aab
+
+/aa(?1)(?(DEFINE)((?<!a(*ACCEPT)x)b))/
+    aab
+No match
+
+/(?1)(?(DEFINE)((?=(?>a(*ACCEPT)x))ab))/
+    ab
+ 0: ab
+
+# A completed assertion is no longer an active ACCEPT boundary.
+
+/(?=(a|(*ACCEPT)))(?1)b/
+    ab
+ 0: ab
+ 1: a
+
+# The three ACCEPT contexts: whole expression, subroutine, and assertion.
+
+/a(*ACCEPT)x/
+    ab
+ 0: a
+
+/(?1)b(?(DEFINE)(a(*ACCEPT)x))/
+    ab
+ 0: ab
+
+/(?=a(*ACCEPT)x)ab/
+    ab
+ 0: ab
+
+/(?!a(*ACCEPT)x)ab/
+    ab
+No match
+
+# An open capture must be skipped when finding the active recursion.
+
+/(?=((a(*ACCEPT))))(?1)x/
+    ax
+ 0: ax
+ 1: a
+ 2: a
+
+# Alternate assertion/recursion boundaries inside another recursion.
+
+/(?1)c(?(DEFINE)((?=(a|(*ACCEPT))(?2)x)ab))/
+    abc
+ 0: abc
+
+# Callout start offsets after resetting the start of a match.
+
+/(?C1)A\K(?C2)B(?C3)C/
+    _ABC_
+--->_ABC_
+  1  ^        A
+  2   ^       B
+  3   ^^      C
+ 0: BC
+    _ABC_ABC_\=offset=4
+--->_ABC_ABC_
+  1      ^        A
+  2       ^       B
+  3       ^^      C
+ 0: BC
+
+/A\K(?C"after")BC/
+    _ABC_
+Callout (7): "after"
+--->_ABC_
+      ^       B
+ 0: BC
+
+/A\K(?C1)B\K(?C2)C/
+    _ABC_
+--->_ABC_
+  1   ^       B
+  2    ^      C
+ 0: C
+
+/A(?:B\K(?C1)D|(?C2)B)(?C3)C/
+    _ABC_
+--->_ABC_
+  1    ^      D
+  2  ^^       B
+  3  ^ ^      C
+ 0: ABC
+
+/A\K(?(?C1)(?=B)B|D)C/
+    _ABC_\=no_jit
+--->_ABC_
+  1   ^       (?=
+ 0: BC
+
+/(?(DEFINE)(?<x>A\K(?C1)B))(?&x)(?C2)C/
+    _ABC_
+--->_ABC_
+  1   ^       B
+  2   ^^      C
+ 0: BC
+
+/A\K(?C1)B/
+    _AC_AB_
+--->_AC_AB_
+  1   ^         B
+  1      ^      B
+ 0: B
+
+/(?C1)A\K(?C2)B/no_start_optimize
+    _AC_AB_
+--->_AC_AB_
+  1 ^           A
+  1  ^          A
+  2   ^         B
+  1   ^         A
+  1    ^        A
+  1     ^       A
+  2      ^      B
+ 0: B
+
+/(?C1)A(?C2)B(?C3)C/
+    _ABC_
+--->_ABC_
+  1  ^        A
+  2  ^^       B
+  3  ^ ^      C
+ 0: ABC
+
+/A\KBC/auto_callout
+    _ABC_
+--->_ABC_
+ +0  ^        A
+ +1  ^^       \K
+ +3   ^       B
+ +4   ^^      C
+ +5   ^ ^     End of pattern
+ 0: BC
+
+# If the last required possessive iteration fails, the preceding copy must
+# still be able to retry its alternatives. Include an empty-match alternative
+# and a callout, which makes the JIT track the last capture.
+
+/(aa|a){2,}+b/
+    aab
+ 0: aab
+ 1: a
+    aaaaab
+ 0: aaaaab
+ 1: a
+    aa
+No match
+
+/(aa|a|(?=b)){2,}+/
+    aa
+ 0: aa
+ 1: a
+    aab
+ 0: aa
+ 1: 
+
+/(aa|a){2,}+(?C1)/
+    aa
+--->aa
+  1 ^ ^    End of pattern
+ 0: aa
+ 1: a
+
+# JIT: the frame of an atomic group containing more than 16383 frame words
+# (here 5462 copies of a capture group) must not overflow when stored.
+# The preceding callout leaves a zero in the stale stack slot.
+
+/x(?C1)/
+    x
+--->x
+  1 ^^    End of pattern
+ 0: x
+
+/(?>a(){5462}b)|a/
+    a\=jitstack=1024
+ 0: a
+
+# Substring extraction from the match data after pcre2_substitute()
+
+/(a)(b)?/replace=<$1>
+    xaby\=copy=1,get=2,getall
+ 1: x<a>y
+ 1C a (1)
+ 2G b (1)
+ 0L ab
+ 1L a
+ 2L b
+    xabxa\=global,copy=1,getall
+ 2: x<a>x<a>
+Copy substring 1 failed (-1): no match
+Get substring 1 length failed (-1): no match
+get substring list failed (-1): no match
+    xyz\=copy=1,getall
+ 0: xyz
+Copy substring 1 failed (-1): no match
+Get substring 1 length failed (-1): no match
+get substring list failed (-1): no match
+
+/a/replace=b
+    aaaa\=global,ovector=1,getall
+ 4: bbbb
+get substring list failed (-1): no match
+
+/x*/replace=<$&>,global
+    ab\=getall
+ 3: <>a<>b<>
+ 0L 
+
+# After a failure, the match data holds the match that was being substituted.
+
+/(a)(b)?/replace=<$1>
+    xaby\=replace=[2]<$1>,copy=1,getall
+Failed: error -48: no more memory
+ 1C a (1)
+ 0L ab
+ 1L a
+ 2L b
+    xaby\=allvector,ovector=3,copy=1,getall
+ 1: x<a>y
+ 0: 1 3
+ 1: 1 2
+ 2: 2 3
+ 1C a (1)
+ 0L ab
+ 1L a
+ 2L b
+\= The match data is not passed, so there is nothing to extract
+    xaby\=null_substitute_match_data,copy=1,getall
+ 1: x<a>y
+
+# With PCRE2_SUBSTITUTE_MATCHED, pcre2_substitute() works on a copy of the
+# match data, which still holds the result of pcre2test's own call to
+# pcre2_match(), even after a global substitution.
+
+/(a)(b)?/replace=<$1>,substitute_matched
+    xaby\=copy=1,get=2,getall
+ 1: x<a>y
+ 1C a (1)
+ 2G b (1)
+ 0L ab
+ 1L a
+ 2L b
+    xabxa\=global,copy=1,getall
+ 2: x<a>x<a>
+ 1C a (1)
+ 0L ab
+ 1L a
+ 2L b
+    xyz\=copy=1,getall
+ 0: xyz
+Copy substring 1 failed (-1): no match
+Get substring 1 length failed (-1): no match
+get substring list failed (-1): no match
+    xaby\=replace=[2]<$1>,copy=1,getall
+Failed: error -48: no more memory
+ 1C a (1)
+ 0L ab
+ 1L a
+ 2L b
+    xaby\=allvector,ovector=3,copy=1,getall
+ 1: x<a>y
+ 0: 1 3
+ 1: 1 2
+ 2: 2 3
+ 1C a (1)
+ 0L ab
+ 1L a
+ 2L b
+\= Expect error, with nothing to extract
+    xaby\=null_substitute_match_data,copy=1,getall
+Failed: error -51: NULL argument passed
+
+/a(b)c/allvector
+    xab\=ps,ovector=2,copy=0,getall
+Partial match: ab
+ 0: 1 3
+ 1: <unchanged>
+ 0C ab (2)
+get substring list failed (-2): partial match
+
+# Captures kept from an assertion, including after (*ACCEPT) and in a
+# condition, update the capture_last value passed to callouts.
+
+/(?(?=(a))a(?C1)|b)/
+    a\=callout_capture
+Callout 1: last capture = 1
+ 1: a
+--->a
+    ^^    |
+ 0: a
+ 1: a
+
+/(?(?!(a))x|a(?C1))/
+    a\=callout_capture
+Callout 1: last capture = 1
+ 1: a
+--->a
+    ^^    )
+ 0: a
+ 1: a
+
+/(?=(a)(*ACCEPT)b)(?C1)/
+    a\=callout_capture
+Callout 1: last capture = 1
+ 1: a
+--->a
+    ^     End of pattern
+ 0: 
+ 1: a
+
+/(?(?=(a)(*ACCEPT)b)a(?C1))/
+    a\=callout_capture
+Callout 1: last capture = 1
+ 1: a
+--->a
+    ^^    )
+ 0: a
+ 1: a
+
+/(a)(*scs:(1)(a)(*ACCEPT)x)(?C1)/
+    a\=callout_capture
+Callout 1: last capture = 2
+ 1: a
+ 2: a
+--->a
+    ^^    End of pattern
+ 0: a
+ 1: a
+ 2: a
+
+# An open-ended assertion repeat below the ceiling permits one extra copy.
+# Each successful match must invoke its callout three times.
+
+/\A(?=(?C1)a){2,}.\z/
+    a
+--->a
+  1 ^     a
+  1 ^     a
+  1 ^     a
+ 0: a
+
+/\A(?!(?C1)b){2,}.\z/
+    a
+--->a
+  1 ^     b
+  1 ^     b
+  1 ^     b
+ 0: a
+
+/\A.(?<=(?C1)a){2,}\z/
+    a
+--->a
+  1 ^     a
+  1 ^     a
+  1 ^     a
+ 0: a
+
+/\A.(?<!(?C1)b){2,}\z/
+    a
+--->a
+  1 ^     b
+  1 ^     b
+  1 ^     b
+ 0: a
+
+/\A(?*(?C1)a){2,}.\z/
+    a
+--->a
+  1 ^     a
+  1 ^     a
+  1 ^     a
+ 0: a
+
+/\A.(?<*(?C1)a){2,}\z/
+    a
+--->a
+  1 ^     a
+  1 ^     a
+  1 ^     a
+ 0: a
+
+# 'getall' must not walk the substring list past its NULL terminator when
+# 'allcaptures' or 'allvector' has widened the reported capture count beyond the
+# number of pairs the match actually returned.
+
+/(a)|(b)/
+    a\=getall,allcaptures
+ 0: a
+ 1: a
+ 2: <unset>
+ 0L a
+ 1L a
+    a\=getall,allvector,ovector=4
+ 0: a
+ 1: a
+ 2: <unset>
+ 3: <unchanged>
+ 0L a
+ 1L a
+
 # End of testinput2
 Error -80: PCRE2_ERROR_BADDATA (unknown error number)
 Error -62: bad serialized data
 Error -2: partial match
 Error -1: no match
-Error 0: PCRE2_ERROR_BADDATA (unknown error number)
+Error 0: no error
 Error 100: no error
 Error 101: \ at end of pattern
 Error 191: PCRE2_EXTRA_ALLOW_SURROGATE_ESCAPES is not allowed in UTF-16 mode

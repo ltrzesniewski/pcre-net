@@ -1,0 +1,646 @@
+'\" t
+.\"     Title: pcre2jit
+.\"    Author: [see the "AUTHOR(S)" section]
+.\" Generator: Asciidoctor 2.0.26
+.\"      Date: 05 December 2026
+.\"    Manual: PCRE2
+.\"    Source: PCRE2 10.50
+.\"  Language: English
+.\"
+.TH "PCRE2JIT" "3" "05 December 2026" "PCRE2 10.50" "PCRE2"
+.ie \n(.g .ds Aq \(aq
+.el       .ds Aq '
+.ss \n[.ss] 0
+.nh
+.ad l
+.de URL
+\fI\\$2\fP <\\$1>\\$3
+..
+.als MTO URL
+.if \n[.g] \{\
+.  mso www.tmac
+.  am URL
+.    ad l
+.  .
+.  am MTO
+.    ad l
+.  .
+.  LINKSTYLE blue R < >
+.\}
+.SH "NAME"
+pcre2jit \- PCRE2 just\-in\-time compilation support
+.SH "PCRE2 JUST\-IN\-TIME COMPILER SUPPORT"
+.sp
+Just\-in\-time compiling is a heavyweight optimization that can greatly speed up
+pattern matching. However, it comes at the cost of extra processing before the
+match is performed, so it is of most benefit when the same pattern is going to
+be matched many times. This does not necessarily mean many calls of a matching
+function; if the pattern is not anchored, matching attempts may take place many
+times at various positions in the subject, even for a single call. Therefore,
+if the subject string is very long, it may still pay to use JIT even for
+one\-off matches. JIT support is available for all of the 8\-bit, 16\-bit and
+32\-bit PCRE2 libraries.
+.sp
+JIT support applies only to the traditional Perl\-compatible matching function.
+It does not apply when the DFA matching function is being used. The code for
+JIT support was written by Zoltán Herczeg.
+.SH "AVAILABILITY OF JIT SUPPORT"
+.sp
+JIT support is an optional feature of PCRE2. The \f(CRconfigure\fP option
+\f(CR\-\-enable\-jit\fP (or equivalent CMake option) must be set when PCRE2 is built if
+you want to use JIT. The support is limited to the following hardware
+platforms:
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+ARM 32\-bit (v7, and Thumb2)
+.RE
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+ARM 64\-bit
+.RE
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+DEC Alpha 64\-bit
+.RE
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+IBM s390x 64 bit
+.RE
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+Intel x86 32\-bit and 64\-bit
+.RE
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+LoongArch 64 bit
+.RE
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+MIPS 32\-bit and 64\-bit
+.RE
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+Power PC 32\-bit and 64\-bit
+.RE
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.  sp -1
+.  IP \(bu 2.3
+.\}
+RISC\-V 32\-bit and 64\-bit
+.RE
+.sp
+If \f(CR\-\-enable\-jit\fP is set on an unsupported platform when building PCRE2, compilation fails.
+.sp
+A client program can tell if JIT support has been compiled by calling
+\f(CBpcre2_config()\fP with the \f(CBPCRE2_CONFIG_JIT\fP option. The result is one if
+PCRE2 was built with JIT support, and zero otherwise. However, having the JIT
+code available does not guarantee that it will be used for any particular
+match. One reason for this is that there are a number of options and pattern
+items that are
+not supported by JIT
+(see below). Another reason is that in some environments JIT is unable to get
+executable memory in which to build its compiled code. The only guarantee from
+\f(CBpcre2_config()\fP is that if it returns zero, JIT will definitely \fInot\fP
+be used.
+.sp
+As of release 10.45 there is a more informative way to test for JIT support. If
+\f(CBpcre2_jit_compile()\fP is called with the single option \f(CBPCRE2_JIT_TEST_ALLOC\fP
+it returns zero if JIT is available and has a working allocator. Otherwise it
+returns \f(CBPCRE2_ERROR_NOMEMORY\fP if JIT is available but cannot allocate executable
+memory, or \f(CBPCRE2_ERROR_JIT_UNSUPPORTED\fP if JIT support is not compiled. The
+\f(CIcode\fP argument is ignored, so it can be a \f(CBNULL\fP value.
+.sp
+A simple program does not need to check availability in order to use JIT when
+possible. The API is implemented in a way that falls back to the interpretive
+code if JIT is not available or cannot be used for a given match. For programs
+that need the best possible performance, there is a
+"fast path"
+API that is JIT\-specific.
+.SH "SIMPLE USE OF JIT"
+.sp
+To make use of the JIT support in the simplest way, all you have to do is to
+call \f(CBpcre2_jit_compile()\fP after successfully compiling a pattern with
+\f(CBpcre2_compile()\fP. This function has two arguments: the first is the
+compiled pattern pointer that was returned by \f(CBpcre2_compile()\fP, and the
+second is zero or more of the following option bits: \f(CBPCRE2_JIT_COMPLETE\fP,
+\f(CBPCRE2_JIT_PARTIAL_HARD\fP, or \f(CBPCRE2_JIT_PARTIAL_SOFT\fP.
+.sp
+If JIT support is not available, a call to \f(CBpcre2_jit_compile()\fP does
+nothing and returns \f(CBPCRE2_ERROR_JIT_BADOPTION\fP. Otherwise, the compiled pattern
+is passed to the JIT compiler, which turns it into machine code that executes
+much faster than the normal interpretive code, but yields exactly the same
+results. The returned value from \f(CBpcre2_jit_compile()\fP is zero on success,
+or a negative error code.
+.sp
+There is a limit to the size of pattern that JIT supports, imposed by the size
+of machine stack that it uses. The exact rules are not documented because they
+may change at any time, in particular, when new optimizations are introduced.
+If a pattern is too big, a call to \f(CBpcre2_jit_compile()\fP returns
+\f(CBPCRE2_ERROR_NOMEMORY\fP.
+.sp
+\f(CBPCRE2_JIT_COMPLETE\fP requests the JIT compiler to generate code for complete
+matches. If you want to run partial matches using the \f(CBPCRE2_PARTIAL_HARD\fP or
+\f(CBPCRE2_PARTIAL_SOFT\fP options of \f(CBpcre2_match()\fP, you should set one or both
+of the other options as well as, or instead of \f(CBPCRE2_JIT_COMPLETE\fP. The JIT
+compiler generates different optimized code for each of the three modes
+(normal, soft partial, hard partial). When \f(CBpcre2_match()\fP is called, the
+appropriate code is run if it is available. Otherwise, the pattern is matched
+using interpretive code.
+Partial matching is not supported for patterns that were compiled with \f(CBPCRE2_ENDANCHORED\fP, so no code is compiled for their partial modes, and \f(CBpcre2_match()\fP rejects partial matching with \f(CBPCRE2_ERROR_BADOPTION\fP.
+.sp
+You can call \f(CBpcre2_jit_compile()\fP multiple times for the same compiled
+pattern. It does nothing if it has previously compiled code for any of the
+option bits. For example, you can call it once with \f(CBPCRE2_JIT_COMPLETE\fP and
+(perhaps later, when you find you need partial matching) again with
+\f(CBPCRE2_JIT_COMPLETE\fP and \f(CBPCRE2_JIT_PARTIAL_HARD\fP. This time it will ignore
+\f(CBPCRE2_JIT_COMPLETE\fP and just compile code for partial matching. If
+\f(CBpcre2_jit_compile()\fP is called with no option bits set, it immediately
+returns zero. This is an alternative way of testing whether JIT support has
+been compiled.
+.sp
+At present, it is not possible to free JIT compiled code except when the entire
+compiled pattern is freed by calling \f(CBpcre2_code_free()\fP.
+.sp
+In some circumstances you may need to call additional functions. These are
+described in the section CONTROLLING THE JIT STACK
+below.
+.sp
+There are some \f(CBpcre2_match()\fP options that are not supported by JIT, and
+there are also some pattern items that JIT cannot handle. Details are given
+below.
+In both cases, matching automatically falls back to the interpretive code. If
+you want to know whether JIT was actually used for a particular match, you
+should arrange for a JIT callback function to be set up as described in the
+section CONTROLLING THE JIT STACK
+below, even if you do not need to supply a non\-default JIT stack. Such a
+callback function is called whenever JIT code is about to be obeyed. If the
+match\-time options are not right for JIT execution, the callback function is
+not obeyed.
+.sp
+If the JIT compiler finds an unsupported item, no JIT data is generated. You
+can find out if JIT compilation was successful for a compiled pattern by
+calling \f(CBpcre2_pattern_info()\fP with the \f(CBPCRE2_INFO_JITSIZE\fP option. A
+non\-zero result means that JIT compilation was successful. A result of 0 means
+that JIT support is not available, or the pattern was not processed by
+\f(CBpcre2_jit_compile()\fP, or the JIT compiler was not able to handle the
+pattern. Successful JIT compilation does not, however, guarantee the use of JIT
+at match time because there are some match time options that are not supported
+by JIT.
+.SH "MATCHING SUBJECTS CONTAINING INVALID UTF"
+.sp
+When a pattern is compiled with the \f(CBPCRE2_UTF\fP option, subject strings are
+normally expected to be a valid sequence of UTF code units. By default, this is
+checked at the start of matching and an error is generated if invalid UTF is
+detected. The \f(CBPCRE2_NO_UTF_CHECK\fP option can be passed to \f(CBpcre2_match()\fP to
+skip the check (for improved performance) if you are sure that a subject string
+is valid. If this option is used with an invalid string, the result is
+undefined. The calling program may crash or loop or otherwise misbehave.
+.sp
+However, a way of running matches on strings that may contain invalid UTF
+sequences is available. Calling \f(CBpcre2_compile()\fP with the
+\f(CBPCRE2_MATCH_INVALID_UTF\fP option has two effects: it tells the interpreter in
+\f(CBpcre2_match()\fP to support invalid UTF, and, if \f(CBpcre2_jit_compile()\fP
+is subsequently called, the compiled JIT code also supports invalid UTF.
+Details of how this support works, in both the JIT and the interpretive cases,
+is given in the
+\f(CRpcre2unicode\fP
+documentation.
+.sp
+There is also an obsolete option for \f(CBpcre2_jit_compile()\fP called
+\f(CBPCRE2_JIT_INVALID_UTF\fP, which currently exists only for backward compatibility.
+It is superseded by the \f(CBpcre2_compile()\fP option \f(CBPCRE2_MATCH_INVALID_UTF\fP
+and should no longer be used. It may be removed in future.
+.SH "UNSUPPORTED OPTIONS AND PATTERN ITEMS"
+.sp
+The \f(CBpcre2_match()\fP options that are supported for JIT matching are
+\f(CBPCRE2_COPY_MATCHED_SUBJECT\fP, \f(CBPCRE2_NOTBOL\fP, \f(CBPCRE2_NOTEOL\fP, \f(CBPCRE2_NOTEMPTY\fP,
+\f(CBPCRE2_NOTEMPTY_ATSTART\fP, \f(CBPCRE2_NO_UTF_CHECK\fP, \f(CBPCRE2_PARTIAL_HARD\fP, and
+\f(CBPCRE2_PARTIAL_SOFT\fP. The \f(CBPCRE2_ANCHORED\fP and \f(CBPCRE2_ENDANCHORED\fP options are not
+supported at match time.
+.sp
+If the \f(CBPCRE2_NO_JIT\fP option is passed to \f(CBpcre2_match()\fP it disables the
+use of JIT, forcing matching by the interpreter code.
+.sp
+The only unsupported pattern items are \f(CI\(rsC\fP (match a single data unit) when
+running in a UTF mode, and a callout immediately before an assertion condition
+in a conditional group.
+.SH "RETURN VALUES FROM JIT MATCHING"
+.sp
+When a pattern is matched using JIT, the return values are the same as those
+given by the interpretive \f(CBpcre2_match()\fP code, with the addition of one
+new error code: \f(CBPCRE2_ERROR_JIT_STACKLIMIT\fP. This means that the memory used for
+the JIT stack was insufficient. See the section CONTROLLING THE JIT STACK
+below for a discussion of JIT stack usage.
+.sp
+The error code \f(CBPCRE2_ERROR_MATCHLIMIT\fP is returned by the JIT code if searching
+a very large pattern tree goes on for too long, as it is in the same
+circumstance when JIT is not used, but the details of exactly what is counted
+are not the same. The \f(CBPCRE2_ERROR_DEPTHLIMIT\fP error code is never returned
+when JIT matching is used.
+.SH "CONTROLLING THE JIT STACK"
+.sp
+When the compiled JIT code runs, it needs a block of memory to use as a stack.
+By default, it uses 32KiB on the machine stack. However, some large or
+complicated patterns need more than this. The error \f(CBPCRE2_ERROR_JIT_STACKLIMIT\fP
+is given when there is not enough stack. Three functions are provided for
+managing blocks of memory for use as JIT stacks. There is further discussion
+about the use of JIT stacks in the section JIT STACK FAQ
+below.
+.sp
+The \f(CBpcre2_jit_stack_create()\fP function creates a JIT stack. Its arguments
+are a starting size, a maximum size, and a general context (for memory
+allocation functions, or \f(CBNULL\fP for standard memory allocation). It returns a
+pointer to an opaque structure of type \f(CRpcre2_jit_stack\fP, or \f(CBNULL\fP if there
+is an error. The \f(CBpcre2_jit_stack_free()\fP function is used to free a stack
+that is no longer needed. If its argument is \f(CBNULL\fP, this function returns
+immediately, without doing anything. (For the technically minded: the address
+space is allocated by \f(CBmmap\fP\f(CR()\fP or \f(CBVirtualAlloc\fP\f(CR()\fP.) A maximum stack size of 512KiB to
+1MiB should be more than enough for any pattern.
+.sp
+The \f(CBpcre2_jit_stack_assign()\fP function specifies which stack JIT code
+should use. Its arguments are as follows:
+.sp
+.ss \n[.ss]
+.nf
+.fam C
+\f(CRpcre2_match_context\&  *\fP\f(CImcontext\fP\f(CR,
+pcre2_jit_callback\fP\&    \f(CIcallback\fP\f(CR,
+void\&                 *\fP\f(CIdata\fP
+.fam
+.fi
+.ss \n[.ss] 0
+.sp
+The first argument is a pointer to a match context. When this is subsequently
+passed to a matching function, its information determines which JIT stack is
+used. If this argument is \f(CBNULL\fP, the function returns immediately, without doing
+anything. There are three cases for the values of the other two options:
+.sp
+.RS 4
+.ie n \{\
+\h'-04' 1.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 1." 4.2
+.\}
+If \f(CIcallback\fP is \f(CBNULL\fP and \f(CIdata\fP is \f(CBNULL\fP, an internal block of 32KiB
+on the machine stack is used. This is the default when a match
+context is created.
+.RE
+.RS 4
+.ie n \{\
+\h'-04' 2.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 2." 4.2
+.\}
+If \f(CIcallback\fP is \f(CBNULL\fP and \f(CIdata\fP is not \f(CBNULL\fP, \f(CIdata\fP must be
+a pointer to a valid JIT stack, the result of calling
+\f(CBpcre2_jit_stack_create()\fP.
+.RE
+.RS 4
+.ie n \{\
+\h'-04' 3.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 3." 4.2
+.\}
+If \f(CIcallback\fP is not \f(CBNULL\fP, it must point to a function that is
+called with \f(CIdata\fP as an argument at the start of matching, in
+order to set up a JIT stack. If the return from the callback
+function is \f(CBNULL\fP, the internal stack of 32KiB is used; otherwise the
+return value must be a valid JIT stack, the result of calling
+\f(CBpcre2_jit_stack_create()\fP.
+.RE
+.sp
+A callback function is obeyed whenever JIT code is about to be run; it is not
+obeyed when \f(CBpcre2_match()\fP is called with options that are incompatible
+for JIT matching. A callback function can therefore be used to determine
+whether a match operation was executed by JIT or by the interpreter.
+.sp
+You may safely use the same JIT stack for more than one pattern (either by
+assigning directly or by callback), as long as the patterns are matched
+sequentially in the same thread. Currently, the only way to set up
+non\-sequential matches in one thread is to use callouts: if a callout function
+starts another match, that match must use a different JIT stack to the one used
+for currently suspended match(es).
+.sp
+In a multithread application, if you do not specify a JIT stack, or if you
+assign or pass back \f(CBNULL\fP from a callback, that is thread\-safe, because each
+thread has its own machine stack. However, if you assign or pass back a
+non\-\f(CBNULL\fP JIT stack, this must be a different stack for each thread so that the
+application is thread\-safe.
+.sp
+Strictly speaking, even more is allowed. You can assign the same non\-\f(CBNULL\fP stack
+to a match context that is used by any number of patterns, as long as they are
+not used for matching by multiple threads at the same time. For example, you
+could use the same stack in all compiled patterns, with a global mutex in the
+callback to wait until the stack is available for use. However, this is an
+inefficient solution, and not recommended.
+.sp
+This is a suggestion for how a multithreaded program that needs to set up
+non\-default JIT stacks might operate:
+.sp
+.ss \n[.ss]
+.nf
+.fam C
+\f(CI// During thread initialization\fP
+\f(CIthread_local_var\fP \f(CR=\fP \f(CBpcre2_jit_stack_create\fP\f(CR(...);\fP
+
+\f(CI// During thread exit\fP
+\f(CBpcre2_jit_stack_free\fP\f(CR(\fP\f(CIthread_local_var\fP\f(CR);\fP
+
+\f(CI// Use a one\-line callback function\fP
+\f(CRreturn\fP \f(CIthread_local_var\fP\f(CR;\fP
+.fam
+.fi
+.ss \n[.ss] 0
+.sp
+All the functions described in this section do nothing if JIT is not available.
+.SH "JIT STACK FAQ"
+.sp
+.RS 4
+.ie n \{\
+\h'-04' 1.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 1." 4.2
+.\}
+\fBWhy do we need JIT stacks?\fP
+.sp
+PCRE2 (and JIT) is a recursive, depth\-first engine, so it needs a stack where
+the local data of the current node is pushed before checking its child nodes.
+Allocating real machine stack on some platforms is difficult. For example, the
+stack chain needs to be updated every time if we extend the stack on PowerPC.
+Although it is possible, its updating time overhead decreases performance. So
+we do the recursion in memory.
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04' 2.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 2." 4.2
+.\}
+\fBWhy don\(cqt we simply allocate blocks of memory with \fP\f(CBmalloc\fP\f(CR()\fP\fB?\fP
+.sp
+Modern operating systems have a nice feature: they can reserve an address space
+instead of allocating memory. We can safely allocate memory pages inside this
+address space, so the stack could grow without moving memory data (this is
+important because of pointers). Thus we can allocate 1MiB address space, and
+use only a single memory page (usually 4KiB) if that is enough. However, we can
+still grow up to 1MiB anytime if needed.
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04' 3.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 3." 4.2
+.\}
+\fBWho "owns" a JIT stack?\fP
+.sp
+The owner of the stack is the user program, not the JIT studied pattern or
+anything else. The user program must ensure that if a stack is being used by
+\f(CBpcre2_match()\fP, (that is, it is assigned to a match context that is passed
+to the pattern currently running), that stack must not be used by any other
+threads (to avoid overwriting the same memory area). The best practice for
+multithreaded programs is to allocate a stack for each thread, and return this
+stack through the JIT callback function.
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04' 4.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 4." 4.2
+.\}
+\fBWhen should a JIT stack be freed?\fP
+.sp
+You can free a JIT stack at any time, as long as it will not be used by
+\f(CBpcre2_match()\fP again. When you assign the stack to a match context, only a
+pointer is set. There is no reference counting or any other magic. You can free
+compiled patterns, contexts, and stacks in any order, anytime.
+Just \fIdo not\fP call \f(CBpcre2_match()\fP with a match context pointing to an
+already freed stack, as that will cause SEGFAULT. (Also, do not free a stack
+currently used by \f(CBpcre2_match()\fP in another thread). You can also replace
+the stack in a context at any time when it is not in use. You should free the
+previous stack before assigning a replacement.
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04' 5.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 5." 4.2
+.\}
+\fBShould I allocate/free a stack every time before/after calling
+\fP\f(CBpcre2_match()\fP\fB?\fP
+.sp
+No, because this is too costly in terms of resources. However, you could
+implement some clever idea which release the stack if it is not used in let\(cqs
+say two minutes. The JIT callback can help to achieve this without keeping a
+list of patterns.
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04' 6.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 6." 4.2
+.\}
+\fBOK, the stack is for long term memory allocation. But what happens if a
+pattern causes stack overflow with a stack of 1MiB? Is that 1MiB kept until the
+stack is freed?\fP
+.sp
+Especially on embedded systems, it might be a good idea to release memory
+sometimes without freeing the stack. There is no API for this at the moment.
+Probably a function call which returns with the currently allocated memory for
+any stack and another which allows releasing memory (shrinking the stack) would
+be a good idea if someone needs this.
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04' 7.\h'+01'\c
+.\}
+.el \{\
+.  sp -1
+.  IP " 7." 4.2
+.\}
+\fBThis is too much of a headache. Isn\(cqt there any better solution for JIT
+stack handling?\fP
+.sp
+No, thanks to Windows. If POSIX threads were used everywhere, we could throw
+out this complicated API.
+.RE
+.SH "FREEING JIT SPECULATIVE MEMORY"
+.sp
+.ss \n[.ss]
+.nf
+.fam C
+\f(CRvoid\fP \f(CBpcre2_jit_free_unused_memory\fP\f(CR(pcre2_general_context *\fP\f(CIgcontext\fP\f(CR);\fP
+.fam
+.fi
+.ss \n[.ss] 0
+.sp
+The JIT executable allocator does not free all memory when it is possible. It
+expects new allocations, and keeps some free memory around to improve
+allocation speed. However, in low memory conditions, it might be better to free
+all possible memory. You can cause this to happen by calling
+\f(CBpcre2_jit_free_unused_memory()\fP. Its argument is a general context, for custom
+memory management, or \f(CBNULL\fP for standard memory management.
+.SH "EXAMPLE CODE"
+.sp
+This is a single\-threaded example that specifies a JIT stack without using a
+callback. A real program should include error checking after all the function
+calls.
+.sp
+.ss \n[.ss]
+.nf
+.fam C
+\f(CRint\fP \f(CIrc\fP\f(CR;
+pcre2_code *\fP\f(CIre\fP\f(CR;
+pcre2_match_data *\fP\f(CImatch_data\fP\f(CR;
+pcre2_match_context *\fP\f(CImcontext\fP\f(CR;
+pcre2_jit_stack *\fP\f(CIjit_stack\fP\f(CR;\fP
+
+\f(CIre\fP \f(CR=\fP \f(CBpcre2_compile\fP\f(CR(\fP\f(CIpattern\fP\f(CR,\fP \f(CBPCRE2_ZERO_TERMINATED\fP\f(CR, 0,
+                   &\fP\f(CIerrornumber\fP\f(CR, &\fP\f(CIerroffset\fP\f(CR,\fP \f(CBNULL\fP\f(CR);\fP
+\f(CIrc\fP \f(CR=\fP \f(CBpcre2_jit_compile\fP\f(CR(\fP\f(CIre\fP\f(CR,\fP \f(CBPCRE2_JIT_COMPLETE\fP\f(CR);\fP
+\f(CImcontext\fP \f(CR=\fP \f(CBpcre2_match_context_create\fP\f(CR(\fP\f(CBNULL\fP\f(CR);\fP
+\f(CIjit_stack\fP \f(CR=\fP \f(CBpcre2_jit_stack_create\fP\f(CR(32*1024, 512*1024,\fP \f(CBNULL\fP\f(CR);\fP
+\f(CBpcre2_jit_stack_assign\fP\f(CR(\fP\f(CImcontext\fP\f(CR,\fP \f(CBNULL\fP\f(CR,\fP \f(CIjit_stack\fP\f(CR);\fP
+\f(CImatch_data\fP \f(CR=\fP \f(CBpcre2_match_data_create\fP\f(CR(\fP\f(CIre\fP\f(CR, 10);\fP
+\f(CIrc\fP \f(CR=\fP \f(CBpcre2_match\fP\f(CR(\fP\f(CIre\fP\f(CR,\fP \f(CIsubject\fP\f(CR,\fP \f(CIlength\fP\f(CR, 0, 0,\fP \f(CImatch_data\fP\f(CR,\fP \f(CImcontext\fP\f(CR);\fP
+\f(CI/* Process result */\fP
+
+\f(CBpcre2_code_free\fP\f(CR(\fP\f(CIre\fP\f(CR);\fP
+\f(CBpcre2_match_data_free\fP\f(CR(\fP\f(CImatch_data\fP\f(CR);\fP
+\f(CBpcre2_match_context_free\fP\f(CR(\fP\f(CImcontext\fP\f(CR);\fP
+\f(CBpcre2_jit_stack_free\fP\f(CR(\fP\f(CIjit_stack\fP\f(CR);\fP
+.fam
+.fi
+.ss \n[.ss] 0
+.SH "JIT FAST PATH API"
+.sp
+Because the API described above falls back to interpreted matching when JIT is
+not available, it is convenient for programs that are written for general use
+in many environments. However, calling JIT via \f(CBpcre2_match()\fP does have a
+performance impact. Programs that are written for use where JIT is known to be
+available, and which need the best possible performance, can instead use a
+"fast path" API to call JIT matching directly instead of calling
+\f(CBpcre2_match()\fP (obviously only for patterns that have been successfully
+processed by \f(CBpcre2_jit_compile()\fP).
+.sp
+The fast path function is called \f(CBpcre2_jit_match()\fP, and it takes exactly
+the same arguments as \f(CBpcre2_match()\fP. However, the subject string must be
+specified with a length; \f(CBPCRE2_ZERO_TERMINATED\fP is not supported.
+The only options that are supported are \f(CBPCRE2_NOTBOL\fP, \f(CBPCRE2_NOTEOL\fP, \f(CBPCRE2_NOTEMPTY\fP, \f(CBPCRE2_NOTEMPTY_ATSTART\fP, \f(CBPCRE2_NO_UTF_CHECK\fP, \f(CBPCRE2_PARTIAL_HARD\fP, and \f(CBPCRE2_PARTIAL_SOFT\fP.
+Other options (for example, \f(CBPCRE2_ANCHORED\fP, \f(CBPCRE2_ENDANCHORED\fP, \f(CBPCRE2_COPY_MATCHED_SUBJECT\fP, and \f(CBPCRE2_NO_JIT\fP) do not function with \f(CBpcre2_jit_match()\fP, and the behaviour is undefined if they are set.
+The return values are also the same as for \f(CBpcre2_match()\fP, plus
+\f(CBPCRE2_ERROR_JIT_BADOPTION\fP if a matching mode (partial or complete) is requested
+that was not compiled.
+.sp
+When you call \f(CBpcre2_match()\fP, as well as testing for invalid options, a
+number of other sanity checks are performed on the arguments. For example, if
+the subject pointer is \f(CBNULL\fP but the length is non\-zero, an immediate error is
+given. Also, unless \f(CBPCRE2_NO_UTF_CHECK\fP is set, a UTF subject string is tested
+for validity. In the interests of speed, these checks do not happen on the JIT
+fast path. If invalid UTF data is passed when \f(CBPCRE2_MATCH_INVALID_UTF\fP was not
+set for \f(CBpcre2_compile()\fP, the result is undefined. The program may crash
+or loop or give wrong results. In the absence of \f(CBPCRE2_MATCH_INVALID_UTF\fP you
+should call \f(CBpcre2_jit_match()\fP in UTF mode only if you are sure the
+subject is valid.
+.sp
+Similarly, a non\-default offset limit must not exceed the subject length.
+\f(CBpcre2_match()\fP checks this condition before dispatching to JIT, but callers
+of \f(CBpcre2_jit_match()\fP must ensure it themselves.
+.sp
+More generally, if \f(CBpcre2_match()\fP would reject a call with an error (for
+example, because the start offset is greater than the subject length), the
+result of making the same call to \f(CBpcre2_jit_match()\fP is undefined.
+.sp
+Bypassing the sanity checks and the \f(CBpcre2_match()\fP wrapping can give
+speedups of more than 10%.
+.SH "SEE ALSO"
+.sp
+\f(CRpcre2api\fP, \f(CRpcre2unicode\fP.
+.SS "Author"
+.sp
+Philip Hazel (FAQ by Zoltán Herczeg)
+.br
+Retired from University Computing Service
+.br
+Cambridge, England.
+.SS "Revision"
+.sp
+Last updated: 05 December 2026
+.br
+Copyright \(co 1997\-2024 University of Cambridge.

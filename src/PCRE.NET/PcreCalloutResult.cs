@@ -5,6 +5,10 @@ namespace PCRE;
 /// <summary>
 /// Specifies the result of a callout.
 /// </summary>
+/// <remarks>
+/// A value less than or equal to <see cref="PcreErrorCode.CalloutMax"/> may also be returned to abort matching with a custom error code.
+/// The error is reported in a <see cref="PcreCalloutException"/>, including during substitution.
+/// </remarks>
 public enum PcreCalloutResult
 {
     /// <summary>
