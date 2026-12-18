@@ -67,6 +67,12 @@ internal abstract unsafe class InternalRegex : IDisposable
 
     public PcreCalloutInfo GetCalloutInfo(int number, int patternPosition)
         => TryGetCalloutInfo(number, patternPosition) ?? throw new InvalidOperationException($"Could not retrieve callout info number {number} at position {patternPosition}.");
+
+    protected static PcreCalloutException CreateCalloutException(Exception? exception)
+        => new(PcreErrorCode.Callout, $"An exception was thrown by the callout: {exception?.Message ?? "(unknown)"}", exception);
+
+    protected static PcreCalloutException CreateCalloutException(int errorCode)
+        => new((PcreErrorCode)errorCode, $"Callout error {errorCode}");
 }
 
 [SuppressMessage("ReSharper", "UnusedTypeParameter")]
@@ -240,14 +246,14 @@ internal abstract unsafe class InternalRegex<TChar, TNative> : InternalRegex<TCh
                 break;
 
             case PcreConstants.PCRE2_ERROR_CALLOUT:
-                throw new PcreCalloutException("An exception was thrown by the callout: " + calloutInterop.Exception?.Message, calloutInterop.Exception);
+                throw CreateCalloutException(calloutInterop.Exception);
 
             default:
                 if (result.result_code >= 0)
                     break;
 
                 if (result.result_code <= PcreConstants.PCRE2_ERROR_CALLOUT_MAX)
-                    throw new PcreCalloutException((PcreErrorCode)result.result_code, $"Callout error {result.result_code}");
+                    throw CreateCalloutException(result.result_code);
 
                 throw new PcreMatchException((PcreErrorCode)result.result_code);
         }
@@ -540,11 +546,15 @@ internal sealed unsafe class InternalRegex16Bit(string pattern, PcreRegexSetting
                 if (result.result_code == PcreConstants.PCRE2_ERROR_REPLACECASE)
                     throw new PcreCalloutException(PcreErrorCode.ReplaceCase, "An exception was thrown by the case-transformation callout: " + ex.Message, ex);
 
-                throw new PcreCalloutException("An exception was thrown by the callout: " + ex.Message, ex);
+                throw CreateCalloutException(ex);
             }
 
             switch (result.result_code)
             {
+                case PcreConstants.PCRE2_ERROR_CALLOUT:
+                case <= PcreConstants.PCRE2_ERROR_CALLOUT_MAX:
+                    throw CreateCalloutException(result.result_code);
+
                 case < 0: // An error occured
                     throw new PcreSubstituteException((PcreErrorCode)result.result_code);
 

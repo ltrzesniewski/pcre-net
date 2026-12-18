@@ -153,10 +153,12 @@ static int match_callout_handler(pcre2_callout_block* block, void* data_ptr)
     if (replay_queue_try_dequeue(&data->match_callout_queue, &result))
         return map_callout_result_byte_to_int(result);
 
-    result = map_callout_result_int_to_byte(
-        data->input->match_callout(block, data->input->callout_data)
-    );
+    const int callout_result = data->input->match_callout(block, data->input->callout_data);
 
+    if (callout_result == PCRE2_ERROR_CALLOUT || callout_result <= PCRE2_ERROR_CALLOUT_MAX)
+        return callout_result;
+
+    result = map_callout_result_int_to_byte(callout_result);
     replay_queue_try_enqueue(&data->match_callout_queue, result);
     return map_callout_result_byte_to_int(result);
 }

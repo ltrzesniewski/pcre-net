@@ -348,6 +348,27 @@ public class SubstituteTests
     }
 
     [Test]
+    public void should_throw_when_match_callout_returns_callout_error()
+    {
+        var re = new PcreRegex(@"(?C1).");
+
+        var ex = Should.Throw<PcreCalloutException>(() => re.Substitute("abc", "def", 0, PcreSubstituteOptions.None, _ => (PcreCalloutResult)PcreErrorCode.Callout, null, null));
+
+        ex.ErrorCode.ShouldBe(PcreErrorCode.Callout);
+        ex.InnerException.ShouldBeNull();
+    }
+
+    [Test]
+    public void should_throw_when_match_callout_returns_custom_error([Values(-1000, -1042, int.MinValue)] int errorCode)
+    {
+        var re = new PcreRegex(@"(?C1).");
+
+        var ex = Should.Throw<PcreCalloutException>(() => re.Substitute("abc", "def", 0, PcreSubstituteOptions.None, _ => (PcreCalloutResult)errorCode, null, null));
+        ex.ErrorCode.ShouldBe((PcreErrorCode)errorCode);
+        ex.Message.ShouldBe($"Callout error {errorCode}");
+    }
+
+    [Test]
     public void should_throw_when_substitute_callout_throws()
     {
         var re = new PcreRegex(@".");
